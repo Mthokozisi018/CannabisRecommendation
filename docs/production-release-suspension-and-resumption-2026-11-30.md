@@ -1,5 +1,7 @@
 # GreenChoice production release suspension and resumption
 
+**Superseded on 1 December 2026:** The owner explicitly lifted this suspension and authorized the production migration and deployment without a verified backup, accepting that additional risk. The backup requirement below is a historical record of the earlier gate, not the current release instruction. All other data integrity and compatibility checks remain required.
+
 **Status: SUSPENDED on 30 November 2026.** The owner's suspension supersedes the earlier conditional release authorization. Production Supabase, production migration history, business records, inventory and the Vercel production deployment must remain unchanged until further explicit authorization. This document is a development-branch plan, not approval to execute a release.
 
 ## Current state and retained evidence

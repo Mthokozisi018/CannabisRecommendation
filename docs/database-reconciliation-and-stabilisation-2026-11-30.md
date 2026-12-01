@@ -1,5 +1,7 @@
 # GreenChoice database reconciliation and stabilisation — 30 November 2026
 
+**1 December update:** The owner lifted the suspension and accepted deployment without a verified backup. The 30 November blocker verdict and baseline below describe the earlier state; use the current production migration history and post-migration reconciliation for release decisions.
+
 **Release status update:** The owner suspended all production database and deployment activity on 30 November 2026. The earlier conditional release authorization no longer applies. See [production-release-suspension-and-resumption-2026-11-30.md](production-release-suspension-and-resumption-2026-11-30.md) for the current stop conditions and resumption gates.
 
 ## Verdict and scope
