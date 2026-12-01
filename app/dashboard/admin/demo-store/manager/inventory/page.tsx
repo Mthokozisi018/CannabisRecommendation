@@ -18,6 +18,7 @@ export default async function AdminDemoManagerInventoryPage() {
       archiveAction={archiveAdminDemoProductAction}
       backHref="/dashboard/admin/demo-store/manager"
       storeName={store.name}
+      historyHref={null}
     />
   );
 }

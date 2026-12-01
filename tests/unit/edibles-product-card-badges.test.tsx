@@ -43,11 +43,11 @@ describe("Edibles product card THC badges", () => {
     expect(markup).toContain("100 mg");
   });
 
-  it("does not show the numeric stock quantity on the product card", () => {
+  it("shows the numeric Floor stock quantity on the product card", () => {
     const markup = renderCard(baseProduct);
 
     expect(markup).toContain("In Stock");
-    expect(markup).not.toContain("30 units");
+    expect(markup).toContain("30 units");
   });
 
   it("shows only the serving badge for a single edible item", () => {

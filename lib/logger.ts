@@ -1,4 +1,5 @@
 import "server-only";
+import * as Sentry from "@sentry/nextjs";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
@@ -29,9 +30,11 @@ function redactString(value: string) {
     process.env.SUPABASE_SECRET_KEY,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
     process.env.RATE_LIMIT_REDIS_REST_TOKEN,
+    process.env.UPSTASH_REDIS_REST_TOKEN,
     process.env.CSRF_SECRET,
     process.env.SESSION_SIGNING_SECRET,
-    process.env.GREENCHOICE_PASSWORD_FINGERPRINT_SECRET
+    process.env.GREENCHOICE_PASSWORD_FINGERPRINT_SECRET,
+    process.env.READINESS_DIAGNOSTIC_SECRET
   ].filter((item): item is string => Boolean(item && item.length >= 8));
   for (const secret of configuredSecrets) safe = safe.split(secret).join("[REDACTED]");
   return safe.slice(0, 500);
@@ -92,6 +95,12 @@ export async function logServerEvent(level: LogLevel, event: string, context: Sa
 export async function reportServerException(event: string, error: unknown, context: SafeContext = {}) {
   const safeError = safeValue(error, "error");
   await logServerEvent("error", event, { ...context, error: safeError });
+
+  Sentry.withScope((scope) => {
+    scope.setTag("greenchoice.event", event.slice(0, 120));
+    scope.setContext("greenchoice", safeValue(context) as Record<string, unknown>);
+    Sentry.captureException(error instanceof Error ? error : new Error(String(safeError)));
+  });
 
   const endpoint = process.env.ERROR_REPORTING_DSN?.trim();
   if (!endpoint) return;

@@ -31,6 +31,7 @@ type ProductRow = {
   image_url: string | null;
   image_path: string | null;
   size_label: string | null;
+  package_size_grams?: number | null;
   strain_type: string | null;
   created_at: string | null;
   inventory_stock?: ProductStockRow;
@@ -50,6 +51,7 @@ export type ReceptionistProduct = {
   imageUrl: string | null;
   imagePath: string | null;
   sizeLabel: string | null;
+  packageSizeGrams?: number | null;
   strainType: string | null;
   sellingPrice: number;
   productStatus: string;
@@ -87,7 +89,7 @@ function missingPosVisibilityColumn(message: string) {
   return message.toLowerCase().includes("is_visible_on_pos");
 }
 
-const receptionistProductSelect = "id, product_name, category, subcategory, cultivation_type, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, is_visible_on_pos, image_url, image_path, size_label, strain_type, created_at, inventory_stock(current_quantity, low_stock_threshold)";
+const receptionistProductSelect = "id, product_name, category, subcategory, cultivation_type, package_size_grams, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, is_visible_on_pos, image_url, image_path, size_label, strain_type, created_at, inventory_stock(current_quantity, low_stock_threshold)";
 const receptionistProductSelectWithoutPosVisibility = "id, product_name, category, subcategory, cultivation_type, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, image_url, image_path, size_label, strain_type, created_at, inventory_stock(current_quantity, low_stock_threshold)";
 
 function nullableNumber(value: number | string | null | undefined) {
@@ -124,6 +126,7 @@ function normalizeVapeFields(row: ProductRow) {
 function normalizeProduct(row: ProductRow): ReceptionistProduct {
   const stock = firstStock(row.inventory_stock ?? null);
   const normalized = normalizeVapeFields(row);
+  const packageSizeGrams = nullableNumber(row.package_size_grams);
 
   return {
     id: row.id,
@@ -138,7 +141,8 @@ function normalizeProduct(row: ProductRow): ReceptionistProduct {
     packageCount: nullableNumber(row.facet_values?.packageCount),
     imageUrl: row.image_url,
     imagePath: row.image_path,
-    sizeLabel: row.size_label,
+    sizeLabel: packageSizeGrams ? `${packageSizeGrams}g` : row.size_label,
+    packageSizeGrams,
     strainType: row.strain_type,
     sellingPrice: Number(row.price ?? 0),
     productStatus: row.product_status || "inactive",
@@ -200,6 +204,19 @@ async function loadVisiblePosProducts(client: SupabaseProductClient, storeId: st
   let data: unknown[] | null = primaryQuery.data as unknown[] | null;
   let error = primaryQuery.error;
 
+  if (error && error.message.toLowerCase().includes("package_size_grams")) {
+    const fallbackQuery = await client
+      .from("products")
+      .select(receptionistProductSelect.replace("package_size_grams, ", ""))
+      .is("deleted_at", null)
+      .eq("store_id", storeId)
+      .eq("product_status", "active")
+      .eq("is_visible_on_pos", true)
+      .order("product_name", { ascending: true });
+    data = fallbackQuery.data as unknown[] | null;
+    error = fallbackQuery.error;
+  }
+
   if (error && missingPosVisibilityColumn(error.message)) {
     const fallbackQuery = await client
       .from("products")
@@ -213,6 +230,22 @@ async function loadVisiblePosProducts(client: SupabaseProductClient, storeId: st
   }
 
   return { data, error };
+}
+
+async function withFloorAvailability(client: SupabaseProductClient, storeId: string, products: ReceptionistProduct[]) {
+  const stockClient = createSupabaseAdminClient() ?? client;
+  const floor = new Map<string, number>();
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await stockClient.from("stock_lots").select("product_id,floor_quantity")
+      .eq("store_id", storeId).order("id").range(offset, offset + 999);
+    if (error) {
+      if (/stock_lots/i.test(error.message) && (error.code === "42P01" || error.code === "PGRST205" || /schema cache/i.test(error.message))) return products;
+      return products.map(product => ({ ...product, quantityAvailable: 0 }));
+    }
+    for (const row of data ?? []) floor.set(row.product_id, (floor.get(row.product_id) ?? 0) + Number(row.floor_quantity));
+    if ((data?.length ?? 0) < 1000) break;
+  }
+  return products.map(product => ({ ...product, quantityAvailable: floor.get(product.id) ?? 0 }));
 }
 
 function catalogFromProducts(products: ReceptionistProduct[], categories: ReceptionistCategory[], params?: { category?: string; search?: string }): ReceptionistCatalog {
@@ -268,7 +301,7 @@ export async function listReceptionistCatalog(params?: { category?: string; sear
     };
   }
 
-  const allProducts = ((data ?? []) as ProductRow[]).map(normalizeProduct);
+  const allProducts = await withFloorAvailability(supabase, staff.storeId, ((data ?? []) as ProductRow[]).map(normalizeProduct));
   const categories = deriveCategories(allProducts);
   await Promise.all([
     cacheSet(posProductsCacheKey(staff.storeId), allProducts, GREENCHOICE_CACHE_TTLS_SECONDS.posProducts),
@@ -279,6 +312,9 @@ export async function listReceptionistCatalog(params?: { category?: string; sear
 }
 
 export async function listReceptionistCatalogForStore(storeId: string, params?: { category?: string; search?: string }): Promise<ReceptionistCatalog> {
+  const cached = await cachedCatalogForStore(storeId, params);
+  if (cached) return cached;
+
   const admin = createSupabaseAdminClient();
   if (!admin) {
     return {
@@ -304,7 +340,16 @@ export async function listReceptionistCatalogForStore(storeId: string, params?: 
     };
   }
 
-  const allProducts = ((data ?? []) as ProductRow[]).map(normalizeProduct);
+  const allProducts = await withFloorAvailability(admin, storeId, ((data ?? []) as ProductRow[]).map(normalizeProduct));
+  const categories = deriveCategories(allProducts);
+  await Promise.all([
+    cacheSet(posProductsCacheKey(storeId), allProducts, GREENCHOICE_CACHE_TTLS_SECONDS.posProducts),
+    cacheSet(productCategoriesCacheKey(storeId), categories, GREENCHOICE_CACHE_TTLS_SECONDS.productCategories)
+  ]);
 
-  return catalogFromProducts(allProducts, deriveCategories(allProducts), params);
+  return catalogFromProducts(allProducts, categories, params);
+}
+
+export async function warmReceptionistCatalogForStore(storeId: string): Promise<void> {
+  await listReceptionistCatalogForStore(storeId).then(() => undefined);
 }

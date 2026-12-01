@@ -1,5 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
+import { logServerEvent } from "@/lib/logger";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 
 type RateLimitInput = {
@@ -7,6 +8,7 @@ type RateLimitInput = {
   identifiers: Array<string | null | undefined>;
   limit: number;
   windowMs: number;
+  localFallbackWhenConfiguredProviderFails?: boolean;
 };
 
 export type RateLimitResult = {
@@ -18,6 +20,10 @@ export type RateLimitResult = {
 };
 
 type LocalWindow = { count: number; resetAt: number };
+type RedisRestCredentials = { endpoint: string; token: string };
+class RedisProviderError extends Error {
+  constructor(readonly category: string) { super("Redis rate-limit request failed."); }
+}
 const localWindows = new Map<string, LocalWindow>();
 
 export class RateLimitExceededError extends Error {
@@ -74,15 +80,28 @@ function localRateLimit(key: string, input: RateLimitInput): RateLimitResult {
   };
 }
 
-async function redisRateLimit(key: string, input: RateLimitInput): Promise<RateLimitResult> {
-  const endpoint = process.env.RATE_LIMIT_REDIS_REST_URL?.replace(/\/$/, "");
-  const token = process.env.RATE_LIMIT_REDIS_REST_TOKEN;
-  if (!endpoint || !token) throw new RateLimitUnavailableError();
+function redisCredentialCandidates(): RedisRestCredentials[] {
+  const candidates = [
+    {
+      endpoint: process.env.RATE_LIMIT_REDIS_REST_URL?.replace(/\/$/, ""),
+      token: process.env.RATE_LIMIT_REDIS_REST_TOKEN
+    },
+    {
+      endpoint: process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, ""),
+      token: process.env.UPSTASH_REDIS_REST_TOKEN
+    }
+  ].filter((item): item is RedisRestCredentials => Boolean(item.endpoint && item.token));
 
-  const response = await fetch(`${endpoint}/pipeline`, {
+  return candidates.filter((item, index, list) =>
+    list.findIndex((candidate) => candidate.endpoint === item.endpoint && candidate.token === item.token) === index
+  );
+}
+
+async function runDistributedRateLimit(key: string, input: RateLimitInput, credentials: RedisRestCredentials): Promise<RateLimitResult> {
+  const response = await fetch(`${credentials.endpoint}/pipeline`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${credentials.token}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify([
@@ -90,9 +109,14 @@ async function redisRateLimit(key: string, input: RateLimitInput): Promise<RateL
       ["PEXPIRE", key, input.windowMs, "NX"],
       ["PTTL", key]
     ]),
-    cache: "no-store"
+    cache: "no-store",
+    signal: AbortSignal.timeout(1_500)
   });
-  if (!response.ok) throw new RateLimitUnavailableError();
+  if (!response.ok) {
+    throw new RedisProviderError(response.status === 401 || response.status === 403
+      ? "authentication"
+      : response.status >= 500 ? "service_error" : "http_error");
+  }
 
   const payload = await response.json() as Array<{ result?: number | null; error?: string }>;
   if (!Array.isArray(payload) || payload.some((item) => item?.error)) {
@@ -114,22 +138,27 @@ async function redisRateLimit(key: string, input: RateLimitInput): Promise<RateL
   };
 }
 
-async function databaseRateLimit(key: string, input: RateLimitInput): Promise<RateLimitResult> {
+function redisFailureCategory(error: unknown) {
+  if (error instanceof RedisProviderError) return error.category;
+  if (error instanceof Error && error.name === "TimeoutError") return "timeout";
+  if (error instanceof TypeError) return "network";
+  return "invalid_response";
+}
+
+async function runSupabaseRateLimit(key: string, input: RateLimitInput): Promise<RateLimitResult> {
   const admin = createSupabaseAdminClient();
   if (!admin) throw new RateLimitUnavailableError();
-
   const { data, error } = await admin.rpc("consume_request_rate_limit", {
     p_key_hash: key,
     p_limit: input.limit,
     p_window_ms: input.windowMs
   });
-  if (error) throw new RateLimitUnavailableError();
-
-  const row = (Array.isArray(data) ? data[0] : data) as { request_count?: unknown; reset_at?: unknown } | null;
-  const count = Number(row?.request_count);
-  const resetAt = typeof row?.reset_at === "string" ? Date.parse(row.reset_at) : Number.NaN;
-  if (!Number.isFinite(count) || !Number.isFinite(resetAt)) throw new RateLimitUnavailableError();
-
+  if (error || !Array.isArray(data) || data.length !== 1) throw new RateLimitUnavailableError();
+  const count = Number(data[0]?.request_count);
+  const resetAt = Date.parse(data[0]?.reset_at);
+  if (!Number.isInteger(count) || count < 1 || !Number.isFinite(resetAt) || resetAt <= Date.now()) {
+    throw new RateLimitUnavailableError();
+  }
   const allowed = count <= input.limit;
   return {
     allowed,
@@ -141,20 +170,38 @@ async function databaseRateLimit(key: string, input: RateLimitInput): Promise<Ra
 }
 
 async function distributedRateLimit(key: string, input: RateLimitInput): Promise<RateLimitResult> {
-  const endpoint = process.env.RATE_LIMIT_REDIS_REST_URL?.replace(/\/$/, "");
-  const token = process.env.RATE_LIMIT_REDIS_REST_TOKEN;
-  if (process.env.NODE_ENV !== "production" && (!endpoint || !token)) {
-    return localRateLimit(key, input);
+  const candidates = redisCredentialCandidates();
+  if (candidates.length === 0 && process.env.NODE_ENV === "production") {
+    await logServerEvent("warn", "rate_limit_provider_failed", { service: "upstash_redis", category: "missing_configuration", namespace: input.namespace });
   }
-
-  if (endpoint && token) {
+  for (const [index, credentials] of candidates.entries()) {
     try {
-      return await redisRateLimit(key, input);
-    } catch {
-      // Supabase provides a second distributed, atomic limiter when Redis is unavailable.
+      return await runDistributedRateLimit(key, input, credentials);
+    } catch (error) {
+      await logServerEvent("warn", "rate_limit_provider_failed", {
+        service: "upstash_redis",
+        provider: index === 0 ? "primary" : "secondary",
+        category: redisFailureCategory(error),
+        namespace: input.namespace
+      });
     }
   }
-  return databaseRateLimit(key, input);
+  if (process.env.NODE_ENV === "production") {
+    try {
+      const result = await runSupabaseRateLimit(key, input);
+      await logServerEvent("warn", "rate_limit_fallback_used", { service: "supabase_rpc", namespace: input.namespace });
+      return result;
+    } catch {
+      await logServerEvent("error", "rate_limit_provider_failed", {
+        service: "supabase_rpc",
+        category: "unavailable_or_invalid_response",
+        namespace: input.namespace
+      });
+      throw new RateLimitUnavailableError();
+    }
+  }
+  if (candidates.length === 0 || input.localFallbackWhenConfiguredProviderFails) return localRateLimit(key, input);
+  throw new RateLimitUnavailableError();
 }
 
 export async function consumeRateLimit(input: RateLimitInput) {

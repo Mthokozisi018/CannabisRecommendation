@@ -3,6 +3,7 @@ import { LockKeyhole, UserPlus } from "lucide-react";
 import { Suspense } from "react";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import { LoginForm } from "@/app/login/LoginForm";
+import { isCustomerExperienceEnabled } from "@/lib/feature-flags";
 
 function LoginBackground() {
   return (
@@ -50,10 +51,11 @@ function Divider() {
 }
 
 export default function LoginPage() {
+  const customerExperienceEnabled = isCustomerExperienceEnabled();
   return (
-    <main className="relative isolate grid min-h-screen place-items-center overflow-hidden px-5 py-6 text-white sm:px-8">
+    <main className="gc-login-page relative isolate grid min-h-screen place-items-center overflow-hidden px-5 py-6 text-white sm:px-8">
       <LoginBackground />
-      <section className="relative w-full max-w-[640px] rounded-[24px] border border-white/28 bg-[linear-gradient(145deg,rgba(32,42,39,0.84),rgba(7,12,13,0.9)_48%,rgba(10,16,16,0.96))] px-5 py-8 shadow-[0_34px_96px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl sm:px-9 md:px-12 md:py-10">
+      <section className="gc-login-panel relative w-full max-w-[640px] rounded-[24px] border border-white/28 bg-[linear-gradient(145deg,rgba(32,42,39,0.84),rgba(7,12,13,0.9)_48%,rgba(10,16,16,0.96))] px-5 py-8 shadow-[0_34px_96px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl sm:px-9 md:px-12 md:py-10">
         <div className="pointer-events-none absolute inset-0 rounded-[24px] bg-[radial-gradient(circle_at_5%_2%,rgba(255,255,255,0.16),transparent_22%),radial-gradient(circle_at_86%_92%,rgba(111,199,82,0.46),transparent_18%),radial-gradient(circle_at_50%_58%,rgba(92,197,65,0.11),transparent_30%)]" />
         <div className="relative">
           <GreenChoiceMark />
@@ -83,13 +85,17 @@ export default function LoginPage() {
               <LockKeyhole size={19} strokeWidth={2.2} />
               Forgot Password?
             </Link>
-            <Link href="/forgot-account" className="mx-auto mt-1 flex w-fit items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-white/72 transition hover:bg-white/8 hover:text-white">
-              Forgot Customer Account Details?
-            </Link>
-            <Link href="/customer/register" className="mx-auto mt-2 flex h-12 w-full max-w-sm items-center justify-center gap-3 rounded-xl border-2 border-[#70d84d] bg-[#70d84d]/10 px-4 text-base font-extrabold text-[#8ef46b] transition hover:bg-[#70d84d]/20">
-              <UserPlus size={20} strokeWidth={2.2} />
-              Create Customer Account
-            </Link>
+            {customerExperienceEnabled ? (
+              <>
+                <Link href={"/forgot-account" as never} className="mx-auto mt-1 flex w-fit items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-white/72 transition hover:bg-white/8 hover:text-white">
+                  Forgot Customer Account Details?
+                </Link>
+                <Link href={"/customer/register" as never} className="mx-auto mt-2 flex h-12 w-full max-w-sm items-center justify-center gap-3 rounded-xl border-2 border-[#70d84d] bg-[#70d84d]/10 px-4 text-base font-extrabold text-[#8ef46b] transition hover:bg-[#70d84d]/20">
+                  <UserPlus size={20} strokeWidth={2.2} />
+                  Create Customer Account
+                </Link>
+              </>
+            ) : null}
           </div>
         </div>
       </section>

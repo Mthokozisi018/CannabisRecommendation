@@ -1,6 +1,8 @@
 import type { Route } from "next";
 import type { ReceptionistCategory, ReceptionistProduct } from "@/lib/receptionist/products";
 import type { CheckoutInput, CheckoutResult } from "@/app/dashboard/receptionist/actions";
+import type { DashboardAccountProfile } from "@/components/account/account-types";
+import type { ReceptionistPOSCustomer } from "@/lib/receptionist/customers";
 
 export type ReceptionistCheckoutAction = (input: CheckoutInput) => Promise<CheckoutResult>;
 
@@ -21,14 +23,20 @@ export type POSMessage = {
   text: string;
 };
 
+export type SelectedPOSCustomer = ReceptionistPOSCustomer;
+
 export type ReceptionistPOSProps = {
   products: ReceptionistProduct[];
   categories: ReceptionistCategory[];
   unavailableReason?: string;
   initialCategory?: string;
   profileLabel: string;
+  accountProfile?: DashboardAccountProfile;
+  accountRole?: "manager" | "receptionist";
   isDemo?: boolean;
   storeName?: string;
+  saleOwnerId?: string;
+  saleStoreId?: string;
   backToDashboardHref?: Route<string>;
   checkoutAction?: ReceptionistCheckoutAction;
 };

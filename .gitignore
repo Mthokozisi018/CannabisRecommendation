@@ -6,11 +6,15 @@
 node_modules/
 .vercel/
 .next/
+.next-stale-*/
 dist/
 build/
 coverage/
 playwright-report/
 test-results/
+tmp/
+artifacts/
+.local/master-supply-demo/
 tsconfig.tsbuildinfo
 supabase/.temp/
 
@@ -19,3 +23,6 @@ supabase/.temp/
 Thumbs.db
 
 .vercel
+
+# Sentry Config File
+.env.sentry-build-plugin

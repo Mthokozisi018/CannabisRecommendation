@@ -1,32 +1,21 @@
 import Link from "next/link";
-import { CheckCircle2, CreditCard, Mail, Send, ShieldCheck, Sparkles, Store, UserPlus, UsersRound } from "lucide-react";
+import { CheckCircle2, CreditCard, Send, ShieldCheck, Store, UserPlus, UsersRound } from "lucide-react";
 import { GlassPanel } from "@/components/GreenChoiceDashboard";
 import type { AdminStats } from "@/lib/admin/data";
 
 const adminCards = [
+  { href: "/dashboard/admin/franchises", title: "Franchises", text: "Register franchises and their administrators.", icon: Store },
   {
-    href: "/dashboard/admin/demo-store",
-    title: "Demo Store",
-    text: "Open the admin demo environment for manager and receptionist walkthroughs.",
-    icon: Sparkles
+    href: "/dashboard/admin/connect-manager",
+    title: "Create Manager Account",
+    text: "Create a manager account with a temporary password and required onboarding.",
+    icon: UserPlus
   },
   {
     href: "/dashboard/admin/stores",
     title: "View Stores & Managers",
     text: "View all stores and their connected manager and receptionist accounts.",
     icon: Store
-  },
-  {
-    href: "/dashboard/admin/invitations",
-    title: "Pending Invitations",
-    text: "View and manage pending manager invitations.",
-    icon: Mail
-  },
-  {
-    href: "/dashboard/admin/invite-manager",
-    title: "Invite Manager",
-    text: "Invite a new manager to create and manage their store.",
-    icon: UserPlus
   },
   {
     href: "/dashboard/admin/payments",
@@ -40,7 +29,6 @@ const statItems = [
   ["totalStores", "Total Stores", Store],
   ["totalManagers", "Total Managers", UsersRound],
   ["totalReceptionists", "Total Receptionists", UserPlus],
-  ["pendingInvitations", "Pending Invitations", Mail],
   ["activeSubscriptions", "Active Subscriptions", CreditCard]
 ] as const;
 
@@ -78,7 +66,7 @@ export function AdminDashboardHome({ stats }: { stats: AdminStats }) {
         <p className="mt-4 text-xl text-white/75">Platform overview and management.</p>
       </section>
 
-      <section className="grid gap-7 md:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-7 md:grid-cols-2 xl:grid-cols-4">
         {adminCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -100,7 +88,7 @@ export function AdminDashboardHome({ stats }: { stats: AdminStats }) {
         })}
       </section>
 
-      <GlassPanel className="mt-10 grid gap-5 md:grid-cols-5">
+      <GlassPanel className="mt-10 grid gap-5 md:grid-cols-4">
         {statItems.map(([key, label, Icon]) => (
           <div key={key} className="flex items-center justify-center gap-5 border-lime-400/25 py-4 md:border-r last:md:border-r-0">
             <Icon className="text-lime-400" size={36} />

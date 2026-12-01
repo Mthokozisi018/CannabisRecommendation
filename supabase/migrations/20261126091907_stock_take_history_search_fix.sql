@@ -1,0 +1,62 @@
+create or replace function public.search_manager_stock_take_history(p_filters jsonb default '{}'::jsonb)
+returns jsonb language plpgsql stable security definer set search_path=pg_catalog,public as $$
+declare v_store uuid := public.current_staff_store_id(); v_result jsonb;
+  v_page integer := greatest(1, least(100000, coalesce((p_filters->>'page')::integer, 1)));
+  v_size integer := case when p_filters->>'pageSize' in ('25','50','100') then (p_filters->>'pageSize')::integer else 25 end;
+  v_start timestamptz; v_end timestamptz;
+begin
+  if auth.uid() is null or v_store is null or not public.is_greenchoice_manager() then
+    raise exception 'Manager access denied';
+  end if;
+  if p_filters->>'startDate' ~ '^\d{4}-\d{2}-\d{2}$' then
+    v_start := (p_filters->>'startDate')::date::timestamp at time zone 'Africa/Johannesburg';
+  end if;
+  if p_filters->>'endDate' ~ '^\d{4}-\d{2}-\d{2}$' then
+    v_end := ((p_filters->>'endDate')::date + 1)::timestamp at time zone 'Africa/Johannesburg';
+  end if;
+  with filtered as (
+    select e.id, e.session_id, e.product_id, e.product_name_snapshot, e.product_image_snapshot,
+      e.category_snapshot, e.package_size_grams_snapshot, e.unit_snapshot, e.location,
+      e.previous_quantity, e.counted_quantity, e.difference, e.discrepancy_reason,
+      e.notes, e.loss_value, e.completed_at, s.reference, s.actor_id, s.actor_name_snapshot,
+      s.reason as session_reason, s.notes as session_notes
+    from public.stock_take_entries e join public.stock_take_sessions s on s.id = e.session_id
+    where e.store_id = v_store and s.store_id = v_store
+      and (nullif(p_filters->>'search','') is null or e.product_name_snapshot ilike '%' || (p_filters->>'search') || '%')
+      and (v_start is null or e.completed_at >= v_start)
+      and (v_end is null or e.completed_at < v_end)
+      and (nullif(p_filters->>'category','') is null or e.category_snapshot = p_filters->>'category')
+      and (nullif(p_filters->>'location','') is null or e.location = p_filters->>'location')
+      and (nullif(p_filters->>'actorId','') is null or s.actor_id::text = p_filters->>'actorId')
+      and (nullif(p_filters->>'reason','') is null or s.reason = p_filters->>'reason')
+      and (nullif(p_filters->>'packaging','') is null
+        or (p_filters->>'packaging' = 'loose' and e.category_snapshot = 'Flower' and e.package_size_grams_snapshot is null)
+        or (p_filters->>'packaging' = 'none' and e.category_snapshot <> 'Flower' and e.package_size_grams_snapshot is null)
+        or (case when p_filters->>'packaging' ~ '^[0-9]+(\.[0-9]+)?$'
+          then e.package_size_grams_snapshot = (p_filters->>'packaging')::numeric else false end))
+      and (nullif(p_filters->>'status','') is null
+        or (p_filters->>'status' = 'loss' and e.difference < 0)
+        or (p_filters->>'status' = 'gain' and e.difference > 0)
+        or (p_filters->>'status' = 'accurate' and e.difference = 0))
+  ), totals as (
+    select count(*)::integer as products_counted,
+      count(distinct session_id)::integer as total_stock_takes,
+      count(*) filter (where difference < 0)::integer as stock_losses,
+      count(*) filter (where difference > 0)::integer as stock_gains,
+      count(*) filter (where difference = 0)::integer as accurate_counts,
+      coalesce(sum(loss_value),0)::numeric(14,2) as inventory_loss_value,
+      count(*) filter (where difference < 0 and loss_value is null)::integer as unknown_cost_losses,
+      max(completed_at) as last_stock_take
+    from filtered
+  ), page_rows as (
+    select * from filtered
+    order by case when p_filters->>'sort' = 'oldest' then completed_at end asc,
+      case when p_filters->>'sort' = 'oldest' then id end asc,
+      completed_at desc, id desc
+    limit v_size offset (v_page - 1) * v_size
+  )
+  select jsonb_build_object('summary',(select to_jsonb(t) from totals t),
+    'rows',coalesce((select jsonb_agg(to_jsonb(r)) from page_rows r),'[]'::jsonb),
+    'page',v_page,'pageSize',v_size) into v_result;
+  return v_result;
+end; $$;

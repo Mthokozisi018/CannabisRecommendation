@@ -14,19 +14,32 @@ export const managerAccountSetupSchema = z.object({
   city: z.string().trim().min(2, "City or town must be at least 2 characters."),
   province: z.enum(southAfricanProvinces),
   postalCode: z.string().trim().regex(/^[0-9]{4}$/, "Postal code must be 4 digits."),
-  termsAccepted: z.literal("on", { errorMap: () => ({ message: "You must accept the Terms of Service before continuing." }) }),
-  privacyAccepted: z.literal("on", { errorMap: () => ({ message: "You must accept the Privacy Policy before continuing." }) })
+  termsAccepted: z.literal("on", { error: "You must accept the Terms of Service before continuing." }),
+  privacyAccepted: z.literal("on", { error: "You must accept the Privacy Policy before continuing." })
 });
 
 export const storeRegistrationSchema = z.object({
   storeName: z.string().trim().min(2, "Store name must be at least 2 characters.").max(100, "Store name must be 100 characters or fewer."),
   storePhoneNumber: z.string().trim().refine((value) => southAfricanPhoneRegex.test(value.replace(/\s/g, "")), "Enter a valid South African store phone number."),
-  physicalStoreAddress: z.string().trim().min(5, "Physical store address must be at least 5 characters."),
-  city: z.string().trim().min(2, "City or town must be at least 2 characters."),
+  physicalStoreAddress: z.string().trim().min(5, "Physical store address must be at least 5 characters.").max(240),
+  city: z.string().trim().min(2, "City or town must be at least 2 characters.").max(120),
   province: z.enum(southAfricanProvinces),
   postalCode: z.string().trim().regex(/^[0-9]{4}$/, "Postal code must be 4 digits."),
-  informationAccurate: z.literal("on", { errorMap: () => ({ message: "You must confirm that all store information provided is accurate before creating the store." }) })
+  informationAccurate: z.literal("on", { error: "You must confirm that all store information provided is accurate before creating the store." })
 });
+
+export function normalizeSAPhone(value: string) {
+  const compact = value.replace(/\s/g, "");
+  if (compact.startsWith("+27")) return compact;
+  if (compact.startsWith("27")) return `+${compact}`;
+  if (compact.startsWith("0")) return `+27${compact.slice(1)}`;
+  return compact;
+}
+
+export function slugForStoreName(name: string) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store";
+  return `${base}-${crypto.randomUUID().slice(0, 8)}`;
+}
 
 export type ManagerSetupProfile = {
   id: string;
@@ -104,15 +117,15 @@ function profileStore(profile: ManagerSetupProfile) {
   return Array.isArray(profile.stores) ? profile.stores[0] ?? null : profile.stores;
 }
 
-export function managerAccountInitialValues(profile: ManagerSetupProfile): ManagerAccountInitialValues {
+export function managerAccountInitialValues(): ManagerAccountInitialValues {
   return {
-    fullName: profile.full_name ?? profile.first_name ?? "",
-    surname: profile.surname ?? "",
-    physicalAddress: profile.physical_address ?? "",
-    phoneNumber: profile.phone_number ?? profile.mobile_number ?? "",
-    city: profile.city ?? "",
-    province: profile.province ?? "",
-    postalCode: profile.postal_code ?? ""
+    fullName: "",
+    surname: "",
+    physicalAddress: "",
+    phoneNumber: "",
+    city: "",
+    province: "",
+    postalCode: ""
   };
 }
 
@@ -136,19 +149,6 @@ function accountIsActive(profile: ManagerSetupProfile) {
   return profile.account_status ? profile.account_status === "active" : profile.is_active === true;
 }
 
-export function normalizeSAPhone(value: string) {
-  const compact = value.replace(/\s/g, "");
-  if (compact.startsWith("+27")) return compact;
-  if (compact.startsWith("27")) return `+${compact}`;
-  if (compact.startsWith("0")) return `+27${compact.slice(1)}`;
-  return compact;
-}
-
-export function slugForStoreName(name: string) {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "store";
-  return `${base}-${crypto.randomUUID().slice(0, 8)}`;
-}
-
 const getCurrentManagerSetupProfileCached = cache(async () => {
   const supabase = await createSupabaseServerClient();
   if (!supabase) redirect("/login?error=unavailable");
@@ -162,7 +162,7 @@ const getCurrentManagerSetupProfileCached = cache(async () => {
   const { data: profile, error } = await admin
     .from("staff_profiles")
     .select("id, auth_user_id, user_id, email, full_name, first_name, surname, physical_address, city, province, postal_code, mobile_number, phone_number, role, is_active, account_status, store_id, account_setup_complete, profile_setup_complete, store_setup_complete, onboarding_completed_at, onboarding_complete_seen_at, temporary_password_active, temporary_password_fingerprint, password_changed_at, terms_accepted_at, privacy_policy_accepted_at, terms_version, privacy_policy_version, stores(id, slug, name, store_access_status, address, store_address, store_contact_email, store_phone_number, physical_store_address, city, province, postal_code, business_registration_number, cannabis_license_or_permit_number, created_by_manager_id, store_information_confirmed_at, store_information_confirmed_by)")
-    .or(`auth_user_id.eq.${user.id},user_id.eq.${user.id}`)
+    .eq("auth_user_id", user.id)
     .returns<ManagerSetupProfile[]>();
   if (error) throw new Error(error.message);
   const activeManagers = (profile ?? []).filter((item) => item.role === "manager" && accountIsActive(item));

@@ -1,22 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, ShoppingCart } from "lucide-react";
+import { ArrowLeft, ShoppingCart, X } from "lucide-react";
+import type { POSPayment } from "@/lib/pos-payment";
 import { checkoutReceptionistSaleAction } from "@/app/dashboard/receptionist/actions";
+import { DashboardAccountPanel } from "@/components/account/DashboardAccountMenu";
 import { Money } from "@/components/GreenChoiceDashboard";
 import { isProductCategory, PRODUCT_SUBCATEGORIES } from "@/lib/manager/options";
 import type { ReceptionistCategory, ReceptionistProduct } from "@/lib/receptionist/products";
+import { TransactionWorkspace } from "@/components/receptionist/pos/TransactionWorkspace";
 import { CartPanel } from "@/components/receptionist/pos/CartPanel";
+import { CustomerCheckoutDialog } from "@/components/receptionist/pos/CustomerCheckoutDialog";
+import { StaffCustomerOnboarding } from "@/components/registration/StaffCustomerOnboarding";
 import { FilterPanel } from "@/components/receptionist/pos/FilterPanel";
 import { FooterTimestamp } from "@/components/receptionist/pos/FooterTimestamp";
 import { ProductDescriptionModal } from "@/components/receptionist/pos/ProductDescriptionModal";
 import { ProductGrid } from "@/components/receptionist/pos/ProductGrid";
 import { getPOSProductCartDetails } from "@/components/receptionist/pos/product-display";
-import type { CartItem, POSMessage, ReceptionistPOSProps, SubcategoryOption } from "@/components/receptionist/pos/pos-types";
+import { indexPOSProducts, searchPOSProducts } from "@/components/receptionist/pos/product-search";
+import { clearSaleSnapshot, readSaleSnapshot, restoreSaleCart, writeSaleSnapshot } from "@/components/receptionist/pos/sale-session";
+import type { CartItem, POSMessage, ReceptionistPOSProps, SelectedPOSCustomer, SubcategoryOption } from "@/components/receptionist/pos/pos-types";
 import { allowedCategorySlugs, canAddProduct, categoryUsesSecondaryFilter, cultivationKey, displaySubcategory, getCultivationOptions, normalize, preferredSubcategoryOrder, resolveProductSelection, subcategoryKey } from "@/components/receptionist/pos/pos-helpers";
 
 const POS_SELECTION_STORAGE_KEY = "greenchoice:receptionist-pos-selection";
+const ADD_TO_CART_FEEDBACK_MS = 3200;
+const ADD_TO_CART_DUPLICATE_GUARD_MS = 450;
+const SALE_COMPLETE_FEEDBACK_MS = 30_000;
+
+type POSNotice = {
+  id: number;
+  tone: "success" | "error";
+  text: string;
+  dismissible?: boolean;
+  durationMs: number;
+};
 
 function storedSelection() {
   if (typeof window === "undefined") return null;
@@ -38,6 +56,10 @@ function EmptyState({ title, body, detail }: { title: string; body: string; deta
   );
 }
 
+function moneyLabel(value: number) {
+  return new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR" }).format(value);
+}
+
 function FloatingCheckoutButton({
   visible,
   cartCount,
@@ -53,16 +75,39 @@ function FloatingCheckoutButton({
     <button
       type="button"
       onClick={onClick}
-      className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-[calc(env(safe-area-inset-right)+1rem)] z-50 grid size-12 place-items-center rounded-full border border-emerald-300/55 bg-[#04100a]/95 text-emerald-100 shadow-[0_14px_34px_rgba(0,0,0,0.44),0_0_22px_rgba(16,185,129,0.22),inset_0_1px_0_rgba(255,255,255,0.12)] transition hover:border-emerald-100 hover:bg-[#082016] hover:text-white active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-100 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503] motion-reduce:transition-none sm:bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:right-[calc(env(safe-area-inset-right)+1.25rem)]"
+      className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-[calc(env(safe-area-inset-right)+1rem)] z-50 grid size-16 touch-manipulation place-items-center rounded-full border border-emerald-300/60 bg-[#04100a]/95 text-emerald-100 shadow-[0_16px_38px_rgba(0,0,0,0.48),0_0_26px_rgba(16,185,129,0.26),inset_0_1px_0_rgba(255,255,255,0.12)] transition hover:border-emerald-100 hover:bg-[#082016] hover:text-white active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-100 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503] motion-reduce:transition-none sm:bottom-[calc(env(safe-area-inset-bottom)+1.25rem)] sm:right-[calc(env(safe-area-inset-right)+1.25rem)] sm:size-[4.5rem]"
       aria-label="Go to checkout"
     >
-      <ShoppingCart size={21} strokeWidth={2.35} aria-hidden="true" />
+      <ShoppingCart size={28} strokeWidth={2.35} aria-hidden="true" />
       {cartCount > 0 ? (
-        <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full border border-[#04100a] bg-emerald-400 px-1 text-[11px] font-black leading-5 text-[#031008]">
+        <span className="absolute -right-1 -top-1 grid min-w-6 place-items-center rounded-full border border-[#04100a] bg-emerald-400 px-1.5 text-xs font-black leading-6 text-[#031008]">
           {cartCount > 99 ? "99+" : cartCount}
         </span>
       ) : null}
     </button>
+  );
+}
+
+function POSNotification({ notice, onDismiss }: { notice: POSNotice | null; onDismiss: () => void }) {
+  if (!notice) return null;
+
+  const success = notice.tone === "success";
+  return (
+    <div className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[60] flex justify-center sm:top-[calc(env(safe-area-inset-top)+1rem)]">
+      <div
+        role="status"
+        aria-live="polite"
+        className={`pointer-events-auto flex min-h-12 w-full max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm font-bold shadow-[0_16px_40px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.1)] ${success ? "border-emerald-200/55 bg-[#082116]/96 text-emerald-100" : "border-red-200/55 bg-[#250b0b]/96 text-red-100"}`}
+      >
+        <span className={`size-2.5 shrink-0 rounded-full ${success ? "bg-lime-300" : "bg-red-300"}`} />
+        <span className="min-w-0 flex-1">{notice.text}</span>
+        {notice.dismissible ? (
+          <button type="button" onClick={onDismiss} className="grid size-8 shrink-0 place-items-center rounded-full border border-white/15 text-white/82 transition hover:border-white/40 hover:text-white focus-visible:ring-2 focus-visible:ring-emerald-100 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503]" aria-label="Close message">
+            <X size={16} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -131,10 +176,15 @@ export function ReceptionistPOS({
   categories,
   unavailableReason,
   initialCategory,
+  profileLabel,
   isDemo = false,
   storeName = "DISPENSARY",
+  saleOwnerId,
+  saleStoreId,
   backToDashboardHref,
-  checkoutAction
+  checkoutAction,
+  accountProfile,
+  accountRole = "receptionist"
 }: ReceptionistPOSProps) {
   const initialStoredSelection = initialCategory ? null : storedSelection();
   const [category, setCategory] = useState(initialCategory ?? initialStoredSelection?.category ?? "");
@@ -143,14 +193,23 @@ export function ReceptionistPOS({
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [message, setMessage] = useState<POSMessage | null>(null);
+  const [notice, setNotice] = useState<POSNotice | null>(null);
+  const [addedProductId, setAddedProductId] = useState<string | null>(null);
   const [checkoutId, setCheckoutId] = useState(() => crypto.randomUUID());
+  const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
+  const [transactionView, setTransactionView] = useState<{ saleId?: string } | null>(null);
+  const [registeredCustomerPhone, setRegisteredCustomerPhone] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [selectedCustomer, setSelectedCustomer] = useState<SelectedPOSCustomer | null>(null);
+  const [pendingCustomerId, setPendingCustomerId] = useState<string | null>(null);
+  const [saleRestored, setSaleRestored] = useState(!saleOwnerId || !saleStoreId || isDemo);
   const [isPending, startTransition] = useTransition();
-  const contentGridRef = useRef<HTMLDivElement>(null);
   const strainPanelRef = useRef<HTMLDivElement>(null);
   const productResultsRef = useRef<HTMLDivElement>(null);
   const checkoutSectionRef = useRef<HTMLDivElement>(null);
-  const [cartOffset, setCartOffset] = useState(0);
   const [checkoutShortcutVisible, setCheckoutShortcutVisible] = useState(false);
+  const recentAddClicksRef = useRef(new Map<string, number>());
+  const noticeIdRef = useRef(0);
 
   const selectedProduct = useMemo(() => products.find((product) => product.id === selectedProductId) ?? null, [products, selectedProductId]);
   const visibleCategories = useMemo(() => categories.filter((item) => allowedCategorySlugs.has(item.slug)), [categories]);
@@ -173,28 +232,68 @@ export function ReceptionistPOS({
   const subcategoryOptions = useMemo(() => getSubcategoryOptions(products, selectedCategory), [products, selectedCategory]);
   const cultivationOptions = useMemo(() => getCultivationOptions(products, selectedCategory, effectiveSubcategory), [effectiveSubcategory, products, selectedCategory]);
   const filteredProducts = useMemo(() => getFilteredProducts({ products, selectedCategory, subcategory: effectiveSubcategory, showCultivationFilter, cultivationType: effectiveCultivationType }), [effectiveCultivationType, effectiveSubcategory, products, selectedCategory, showCultivationFilter]);
-
-  const subtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const cartPanelStyle = { "--pos-cart-offset": `${cartOffset}px` } as CSSProperties;
+  const searchableProducts = useMemo(() => indexPOSProducts(products), [products]);
+  const searchResults = useMemo(() => productSearch.trim() ? searchPOSProducts(searchableProducts, productSearch) : filteredProducts, [filteredProducts, productSearch, searchableProducts]);
 
   useEffect(() => {
-    function updateCartOffset() {
-      const contentGrid = contentGridRef.current;
-      const productResults = productResultsRef.current;
-      if (!contentGrid || !productResults || window.innerWidth < 1280) {
-        setCartOffset(0);
-        return;
-      }
+    if (!saleOwnerId || !saleStoreId || isDemo) return;
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => {
+      const saved = readSaleSnapshot(saleOwnerId, saleStoreId);
+      if (!saved) { setSaleRestored(true); return; }
+      setCart(restoreSaleCart(saved.items, products));
+      setCheckoutId(saved.checkoutId);
+      if (!saved.customerId) { setSaleRestored(true); return; }
+      setPendingCustomerId(saved.customerId);
+      void (async () => {
+        try {
+          const response = await fetch("/api/dashboard/receptionist/customers/search", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "id", query: saved.customerId }),
+            signal: controller.signal, cache: "no-store"
+          });
+          const result = await response.json();
+          if (controller.signal.aborted) return;
+          if (!response.ok || !result.ok) throw new Error("Customer lookup failed.");
+          setSelectedCustomer(result.customers?.[0] ?? null);
+          setPendingCustomerId(null);
+          setSaleRestored(true);
+        } catch {
+          if (!controller.signal.aborted) {
+            setMessage({ tone: "error", text: "Could not restore the selected customer. Reopen checkout and select the customer again." });
+            setSaleRestored(true);
+          }
+        }
+      })();
+    }, 0);
+    return () => { globalThis.clearTimeout(timer); controller.abort(); };
+  // The sale is restored once for this receptionist and store.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saleOwnerId, saleStoreId, isDemo]);
 
-      const nextOffset = Math.max(0, productResults.getBoundingClientRect().top - contentGrid.getBoundingClientRect().top);
-      setCartOffset(Math.round(nextOffset));
-    }
+  useEffect(() => {
+    if (!saleRestored || !saleOwnerId || !saleStoreId || isDemo) return;
+    writeSaleSnapshot(saleOwnerId, saleStoreId, checkoutId, selectedCustomer?.id ?? pendingCustomerId, cart);
+  }, [cart, checkoutId, isDemo, pendingCustomerId, saleOwnerId, saleRestored, saleStoreId, selectedCustomer]);
 
-    updateCartOffset();
-    window.addEventListener("resize", updateCartOffset);
-    return () => window.removeEventListener("resize", updateCartOffset);
-  }, [category, cultivationOptions.length, message, showCultivationFilter, subcategory, subcategoryOptions.length]);
+  const subtotal = cart.reduce((sum, item) => sum + Math.round(item.unitPrice * 100) * item.quantity, 0) / 100;
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeoutId = globalThis.setTimeout(() => {
+      setNotice((current) => (current?.id === notice.id ? null : current));
+    }, notice.durationMs);
+    return () => globalThis.clearTimeout(timeoutId);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!addedProductId) return;
+    const timeoutId = globalThis.setTimeout(() => {
+      setAddedProductId((current) => (current === addedProductId ? null : current));
+    }, 650);
+    return () => globalThis.clearTimeout(timeoutId);
+  }, [addedProductId]);
 
   useEffect(() => {
     const checkoutSection = checkoutSectionRef.current;
@@ -258,6 +357,17 @@ export function ReceptionistPOS({
       return;
     }
 
+    const now = Date.now();
+    const recentAddAt = recentAddClicksRef.current.get(product.id) ?? 0;
+    if (now - recentAddAt < ADD_TO_CART_DUPLICATE_GUARD_MS) return;
+    recentAddClicksRef.current.set(product.id, now);
+
+    const existingCartItem = cart.find((item) => item.productId === product.id);
+    if (existingCartItem && existingCartItem.quantity >= product.quantityAvailable) {
+      setMessage({ tone: "error", text: "Not enough stock available for this product." });
+      return;
+    }
+
     setCart((current) => {
       const details = getPOSProductCartDetails(product);
       const existing = current.find((item) => item.productId === product.id);
@@ -278,7 +388,10 @@ export function ReceptionistPOS({
         }
       ];
     });
-  }, []);
+
+    setAddedProductId(product.id);
+    setNotice({ id: ++noticeIdRef.current, tone: "success", text: "Product added to cart", durationMs: ADD_TO_CART_FEEDBACK_MS });
+  }, [cart]);
 
   const changeQuantity = useCallback((productId: string, delta: number) => {
     setMessage(null);
@@ -301,14 +414,23 @@ export function ReceptionistPOS({
     setCart((current) => current.filter((item) => item.productId !== productId));
   }, []);
 
-  const cancelSale = useCallback(() => {
+  const clearCartItems = useCallback(() => {
     setCart([]);
     setSelectedProductId(null);
     setCheckoutId(crypto.randomUUID());
     setMessage(null);
   }, []);
 
-  const checkout = useCallback(() => {
+  const cancelSale = useCallback(() => {
+    clearSaleSnapshot();
+    clearCartItems();
+    setSelectedCustomer(null);
+    setPendingCustomerId(null);
+    setRegisteredCustomerPhone("");
+    setCustomerDialogOpen(false);
+  }, [clearCartItems]);
+
+  const openCheckoutCustomerSelection = useCallback(() => {
     if (isPending) return;
     if (cart.length === 0) {
       setMessage({ tone: "error", text: "Cart is empty." });
@@ -322,31 +444,75 @@ export function ReceptionistPOS({
     }
 
     if (isDemo && !checkoutAction) {
+      setSelectedCustomer({
+        id: "00000000-0000-4000-8000-000000000001",
+        firstName: "Demo",
+        surname: "Customer",
+        fullName: "Demo Customer",
+        phoneNumber: "082 000 0000"
+      });
+    }
+
+    setMessage(null);
+    setCustomerDialogOpen(true);
+  }, [cart, checkoutAction, isDemo, isPending]);
+
+  const completeCheckout = useCallback((payment: POSPayment) => {
+    if (isPending) return;
+    if (!selectedCustomer) {
+      setMessage({ tone: "error", text: "Select a customer before completing checkout." });
+      setCustomerDialogOpen(true);
+      return;
+    }
+
+    if (isDemo && !checkoutAction) {
+      clearSaleSnapshot();
       setCart([]);
       setSelectedProductId(null);
+      setSelectedCustomer(null);
+      setPendingCustomerId(null);
+      setRegisteredCustomerPhone("");
+      setCustomerDialogOpen(false);
       setCheckoutId(crypto.randomUUID());
-      setMessage({ tone: "success", text: "Demo checkout preview complete. No sale was saved." });
+      setNotice({ id: ++noticeIdRef.current, tone: "success", text: "Sale completed", dismissible: true, durationMs: SALE_COMPLETE_FEEDBACK_MS });
       return;
     }
 
     startTransition(async () => {
       const completeSale = checkoutAction ?? checkoutReceptionistSaleAction;
-      const result = await completeSale({
+      let result;
+      try { result = await completeSale({
         checkoutId,
+        customerId: selectedCustomer.id,
+        payment,
         items: cart.map((item) => ({ productId: item.productId, quantity: item.quantity, unitPrice: item.unitPrice }))
       });
 
+      } catch {
+        setMessage({ tone: "error", text: "Checkout response was interrupted. Retry this checkout to recover its saved result safely." });
+        return;
+      }
       if (!result.ok) {
         setMessage({ tone: "error", text: result.message });
         return;
       }
 
+      clearSaleSnapshot();
       setCart([]);
       setSelectedProductId(null);
+      setSelectedCustomer(null);
+      setPendingCustomerId(null);
+      setCustomerDialogOpen(false);
+      setRegisteredCustomerPhone("");
       setCheckoutId(crypto.randomUUID());
-      setMessage({ tone: "success", text: result.message });
+      setNotice({ id: ++noticeIdRef.current, tone: "success", text: "Sale completed", dismissible: true, durationMs: SALE_COMPLETE_FEEDBACK_MS });
+      if (result.saleId) { setNotice(null); setTransactionView({ saleId: result.saleId }); }
     });
-  }, [cart, checkoutAction, checkoutId, isDemo, isPending, startTransition]);
+  }, [cart, checkoutAction, checkoutId, isDemo, isPending, selectedCustomer, startTransition]);
+
+  const dismissNotice = useCallback(() => {
+    setNotice(null);
+  }, []);
 
   const goToCheckoutSection = useCallback(() => {
     const checkoutSection = checkoutSectionRef.current;
@@ -362,8 +528,9 @@ export function ReceptionistPOS({
   }, []);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-[1920px] flex-col px-4 py-3 text-white sm:px-6">
-      <header className="grid gap-0 border-b border-white/10 pb-1 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+    <main className="gc-pos-page mx-auto flex min-h-screen max-w-[1920px] flex-col px-4 py-3 text-white sm:px-6">
+      {transactionView && <TransactionWorkspace saleId={transactionView.saleId} onClose={() => { setTransactionView(null); if (transactionView.saleId) cancelSale(); }} />}
+      <header className="gc-pos-header grid gap-0 border-b border-white/10 pb-1 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
         <div className="flex justify-start">
           {backToDashboardHref ? (
             <Link href={backToDashboardHref} className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-lg border border-emerald-400/30 bg-[#050b08] px-4 text-sm font-bold text-white shadow-[0_0_20px_rgba(34,197,94,0.14),0_10px_28px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.05)] transition hover:border-emerald-300/75 hover:bg-[#07130d] hover:text-lime-200 hover:shadow-[0_0_26px_rgba(34,197,94,0.25),0_10px_28px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.07)] focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503]">
@@ -372,17 +539,19 @@ export function ReceptionistPOS({
             </Link>
           ) : null}
         </div>
-        <div className="flex justify-center">
+        <div className="gc-pos-logo-wrap flex justify-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/branding/greenchoice-logo.png" alt={`${storeName} GreenChoice logo`} className="h-20 w-[min(30cm,calc(100vw-2rem))] object-contain sm:h-24 sm:w-[min(30cm,58vw)] lg:h-28" />
+          <img src="/branding/greenchoice-logo.png" alt={`${storeName} GreenChoice logo`} className="gc-pos-logo h-20 w-[min(30cm,calc(100vw-2rem))] object-contain sm:h-24 sm:w-[min(30cm,58vw)] lg:h-28" />
         </div>
-        <div className="flex justify-start sm:justify-end">
-          <p className="text-sm font-semibold text-white/64 sm:text-right">{cartCount ? `${cartCount} item${cartCount === 1 ? "" : "s"} in cart` : "Ready for sale"}</p>
+        <div className="gc-pos-account-slot flex items-center justify-start gap-3 sm:justify-end">
+          {cartCount ? <p className="hidden text-sm font-semibold text-white/64 md:block sm:text-right">{`${cartCount} item${cartCount === 1 ? "" : "s"} in cart`}</p> : null}
+          {accountProfile ? <DashboardAccountPanel role={accountRole} profile={accountProfile} /> : null}
         </div>
       </header>
 
-      <div ref={contentGridRef} className="grid flex-1 gap-5 py-3 xl:grid-cols-[minmax(0,936px)_minmax(400px,460px)] xl:justify-between">
-        <section className="min-w-0">
+      <div className="grid flex-1 gap-x-5 pb-3 xl:grid-cols-[minmax(0,936px)_minmax(400px,460px)] xl:justify-between">
+        <section className="min-w-0 pt-3 xl:pt-2">
+          <label className="mb-3 block text-sm font-bold text-white">Search products across all categories<input type="search" value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search by product name" className="mt-1 block w-full rounded-xl border border-emerald-300/40 bg-[#0b1c12] px-4 py-3 text-white placeholder:text-white/45 focus:border-emerald-200 focus:outline-none" /></label>
           <FilterPanel
             message={message}
             visibleCategories={visibleCategories}
@@ -404,34 +573,40 @@ export function ReceptionistPOS({
               <EmptyState title="Products unavailable" body="Products unavailable. Please try again or contact the manager." detail={unavailableReason} />
             ) : products.length === 0 ? (
               <EmptyState title="No products available yet." body="Products added by the manager will appear here." />
-            ) : !hasRequiredFilters ? (
+            ) : !productSearch.trim() && !hasRequiredFilters ? (
               <EmptyState title="Select a category and filters to view products." body="Choose a category, then select the required filter buttons." />
-            ) : filteredProducts.length === 0 ? (
+            ) : searchResults.length === 0 ? (
               <EmptyState title="No matching products found." body="Try a different category or filter combination." />
             ) : (
-              <ProductGrid products={filteredProducts} onAddToCart={addToCart} onOpenDescription={setSelectedProductId} />
+              <ProductGrid products={searchResults} onAddToCart={addToCart} onOpenDescription={setSelectedProductId} addedProductId={addedProductId} />
             )}
           </div>
         </section>
 
-        <div
-          id="current-sale"
-          ref={checkoutSectionRef}
-          tabIndex={-1}
-          aria-label="Current Sale checkout section"
-          className="scroll-mt-4 self-start outline-none focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503] xl:pt-[var(--pos-cart-offset)]"
-          style={cartPanelStyle}
-        >
-          <CartPanel
-            cart={cart}
-            subtotal={subtotal}
-            cartCount={cartCount}
-            isPending={isPending}
-            onClearCart={cancelSale}
-            onChangeQuantity={changeQuantity}
-            onRemoveItem={removeItem}
-            onCheckout={checkout}
-          />
+        <div className="contents xl:block xl:self-start">
+          <div aria-label="Customer registration" className={`order-first grid ${isDemo ? "grid-cols-2" : "grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1fr)]"} items-stretch gap-2 py-2 [&>button]:min-w-0 [&>button]:px-2 [&>button]:text-xs sm:[&>button]:px-3 sm:[&>button]:text-sm [&>p]:col-span-full`}>
+            {!isDemo && <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#16c78c]/70 bg-[#063b2d] px-3 py-2 text-sm font-black text-[#d7fff0] transition hover:border-[#56f0ba] hover:bg-[#08523e]" onClick={() => setTransactionView({})}>Previous Transactions</button>}
+            <StaffCustomerOnboarding onRegistered={phoneNumber => { setRegisteredCustomerPhone(phoneNumber); setCustomerDialogOpen(true); }} />
+          </div>
+
+          <div
+            id="current-sale"
+            ref={checkoutSectionRef}
+            tabIndex={-1}
+            aria-label="Current Sale checkout section"
+            className="mt-5 scroll-mt-4 self-start outline-none focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503] xl:mt-3"
+          >
+            <CartPanel
+              cart={cart}
+              subtotal={subtotal}
+              cartCount={cartCount}
+              isPending={isPending}
+              onClearCart={cancelSale}
+              onChangeQuantity={changeQuantity}
+              onRemoveItem={removeItem}
+              onCheckout={openCheckoutCustomerSelection}
+            />
+          </div>
         </div>
       </div>
 
@@ -441,7 +616,31 @@ export function ReceptionistPOS({
       </footer>
 
       <ProductDescriptionModal product={selectedProduct} onClose={() => setSelectedProductId(null)} />
+      <CustomerCheckoutDialog
+        initialCustomerQuery={registeredCustomerPhone}
+        key={`${checkoutId}:${customerDialogOpen}`}
+        cart={cart}
+        cartCount={cartCount}
+        total={subtotal}
+        checkoutError={message?.tone === "error" ? message.text : undefined}
+        open={customerDialogOpen}
+        selectedCustomer={selectedCustomer}
+        totalLabel={moneyLabel(subtotal)}
+        isCompleting={isPending}
+        storeName={storeName}
+        profileLabel={profileLabel}
+        accountRole={accountRole}
+        accountProfile={accountProfile}
+        onClose={() => setCustomerDialogOpen(false)}
+        onClearCart={clearCartItems}
+        onChangeQuantity={changeQuantity}
+        onRemoveItem={removeItem}
+        onSelectCustomer={customer => { setSelectedCustomer(customer); setPendingCustomerId(null); setSaleRestored(true); }}
+        onRemoveCustomer={() => { setSelectedCustomer(null); setPendingCustomerId(null); }}
+        onCompleteSale={completeCheckout}
+      />
       <FloatingCheckoutButton visible={checkoutShortcutVisible} cartCount={cartCount} onClick={goToCheckoutSection} />
+      <POSNotification notice={notice} onDismiss={dismissNotice} />
     </main>
   );
 }
