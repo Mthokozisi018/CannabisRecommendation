@@ -117,7 +117,7 @@ export function ManagerWelcomePanel({ greeting, managerName, roleLabel, totalSal
       <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(112deg,rgba(255,255,255,0.09),transparent_32%,rgba(255,255,255,0.035))]" />
       <div aria-hidden="true" className="absolute inset-0 bg-black/18" />
 
-      <div className="relative grid gap-3 lg:grid-cols-[1fr_1px_0.9fr] lg:items-stretch lg:gap-4">
+      <div className="relative grid gap-3 min-[1200px]:grid-cols-[1fr_1px_0.9fr] min-[1200px]:items-stretch min-[1200px]:gap-4">
         <div className="flex min-w-0 flex-col justify-center sm:flex-row sm:items-center sm:gap-4 lg:py-1">
           <span className="grid size-12 shrink-0 place-items-center rounded-full border border-[#77ef54]/70 bg-[#77ef54]/8 text-[#77ef54] shadow-[0_0_26px_rgba(119,239,84,0.16)] sm:size-14">
             <Cannabis aria-hidden="true" size={30} strokeWidth={1.8} />
@@ -139,9 +139,9 @@ export function ManagerWelcomePanel({ greeting, managerName, roleLabel, totalSal
           </div>
         </div>
 
-        <div aria-hidden="true" className="hidden w-px bg-white/18 lg:block" />
+        <div aria-hidden="true" className="hidden w-px bg-white/18 min-[1200px]:block" />
 
-        <div className="grid gap-2.5">
+        <div className="grid min-w-0 gap-2.5 md:grid-cols-2 min-[1200px]:grid-cols-1">
           <InfoCard heading="Total Sales Today" icon={<Banknote aria-hidden="true" size={25} strokeWidth={2.1} />}>
             <p className="mt-0.5 break-words text-xl font-extrabold leading-tight text-white drop-shadow-[0_7px_16px_rgba(0,0,0,0.5)] sm:text-2xl">
               {summaryLoading ? "Loading sales..." : rand(totalSalesToday)}

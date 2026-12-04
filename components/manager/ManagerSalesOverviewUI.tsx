@@ -29,9 +29,9 @@ const kpiFills = {
 
 function Kpi({ label, value, caption, icon, tone, action }: { label: string; value: string; caption: string; icon: React.ReactNode; tone: keyof typeof kpiFills; action?: React.ReactNode }) {
   return (
-    <section className={`relative flex h-full min-w-0 flex-col rounded-2xl border-[4px] border-[#72d943] ${kpiFills[tone]} p-5 shadow-[0_18px_45px_rgba(0,0,0,.35)]`}>
-      <div className="flex min-h-14 items-center gap-3 text-white"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#1c3821] text-[#72d943]">{icon}</span><span className="font-extrabold">{label}</span></div>
-      <p className="mt-4 break-words text-[2rem] font-black leading-tight tracking-tight text-[#72d943]">{value}</p><p className="mt-1 text-sm text-white/85">{caption}</p>
+    <section className={`relative flex h-full min-w-0 flex-col rounded-2xl border-[4px] border-[#72d943] ${kpiFills[tone]} p-5 shadow-[0_18px_45px_rgba(0,0,0,.35)] md:p-2 min-[1200px]:p-5`}>
+      <div className="flex min-h-14 items-center gap-3 text-white md:min-h-0 md:flex-col md:items-start md:gap-1 min-[1200px]:min-h-14 min-[1200px]:flex-row min-[1200px]:items-center min-[1200px]:gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#1c3821] text-[#72d943] md:size-7 min-[1200px]:size-11">{icon}</span><span className="min-w-0 font-extrabold leading-tight md:text-xs min-[1200px]:text-base">{label}</span></div>
+      <p className="mt-4 min-w-0 break-words text-[2rem] font-black leading-tight tracking-tight text-[#72d943] md:mt-2 md:text-base min-[1200px]:mt-4 min-[1200px]:text-[2rem]">{value}</p><p className="mt-1 min-w-0 break-words text-sm text-white/85 md:text-[11px] min-[1200px]:text-sm">{caption}</p>
       {action && <div className="absolute right-2 top-2">{action}</div>}
     </section>
   );
@@ -113,7 +113,7 @@ export function ManagerSalesOverviewUI({ initialReport }: { initialReport: Manag
           </div>
           {exportState === "error" && <p role="alert" className="mt-3 rounded-xl border-2 border-red-400 bg-[#2a0d0d] p-3 text-sm font-bold text-red-100">The PDF could not be exported. Please try again.</p>}
 
-          <section aria-label="Sales KPIs" className="grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <section aria-label="Sales KPIs" className="grid auto-rows-fr gap-4 sm:grid-cols-2 md:grid-cols-5 md:gap-2 min-[1200px]:gap-4">
             <Kpi label="Revenue This Week" value={formatRand(report.kpis.revenueThisWeek)} caption={report.kpis.currentWeekLabel} icon={<Banknote size={22} />} tone="green" />
             <Kpi label="Revenue This Month" value={formatRand(report.kpis.revenueThisMonth)} caption={report.kpis.currentMonthLabel} icon={<CalendarDays size={22} />} tone="blue" />
             <Kpi label="Revenue This Year" value={formatRand(report.kpis.revenueThisYear)} caption={report.kpis.currentYearLabel} icon={<CalendarDays size={22} />} tone="teal" />

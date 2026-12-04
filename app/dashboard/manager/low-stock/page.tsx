@@ -24,7 +24,7 @@ export default async function ManagerLowStockPage() {
       <GlassPanel className="mb-5">
         <div className="grid gap-3 md:grid-cols-4">
           {cards.map((card) => (
-            <div key={card.label} className="rounded-xl border border-white/10 bg-black/20 px-4 py-3">
+            <div key={card.label} className="min-w-0 rounded-xl border border-white/10 bg-black/20 px-4 py-3 md:px-2.5 min-[1200px]:px-4">
               <p className="text-sm text-white/55">{card.label}</p>
               <p className="mt-2 text-2xl font-extrabold text-white">{card.value}</p>
             </div>
