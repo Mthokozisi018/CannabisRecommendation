@@ -10,6 +10,7 @@ import { normalizeProductImage, productImageObjectPath } from "@/lib/product-ima
 import { isProductCategory, isValidSubcategory, CULTIVATION_TYPES } from "@/lib/manager/options";
 import { isValidPackageWeight, MAX_PACKAGE_WEIGHT_GRAMS } from "@/lib/manager/package-sizes";
 import { normalizeProductName } from "@/lib/manager/product-names";
+import { barcodeError, normalizeBarcode } from "@/lib/barcodes";
 
 const money = z.number().finite().min(0).max(1000000).refine(value => Math.round(value * 100) === value * 100, "Use two decimal places.");
 const rowSchema = z.object({
@@ -18,7 +19,8 @@ const rowSchema = z.object({
   cultivationType: z.string().nullable(), packageSizeGrams: z.number().finite().positive().max(MAX_PACKAGE_WEIGHT_GRAMS).refine(isValidPackageWeight, "Use up to three decimal places.").nullable(),
   quantity: z.number().int().positive().max(1000000), sellingPrice: money,
   unitCost: money, acquisitionType: z.enum(["purchase", "consignment"]),
-  thcPerUnitMg: z.number().nonnegative().nullable(), thcPerPacketMg: z.number().nonnegative().nullable()
+  thcPerUnitMg: z.number().nonnegative().nullable(), thcPerPacketMg: z.number().nonnegative().nullable(),
+  barcode: z.string().optional()
 }).superRefine((value, ctx) => {
   if (!isProductCategory(value.category) || !isValidSubcategory(value.category, value.subcategory))
     ctx.addIssue({ code: "custom", message: "Choose a valid product type." });
@@ -26,6 +28,7 @@ const rowSchema = z.object({
   if (value.packageSizeGrams && value.category !== "Flower") ctx.addIssue({ code: "custom", message: "Packaging applies to Flower only." });
   if (["Flower", "Pre-Rolls"].includes(value.category) && !CULTIVATION_TYPES.includes(value.cultivationType as never))
     ctx.addIssue({ code: "custom", message: "Choose a cultivation type." });
+  if (value.barcode && barcodeError(value.barcode)) ctx.addIssue({ code: "custom", message: barcodeError(value.barcode)!, path: ["barcode"] });
 });
 const receiptSchema = z.object({ requestId: z.string().uuid(), supplierId: z.string().uuid(), rows: z.array(rowSchema).min(1).max(100) });
 
@@ -43,10 +46,12 @@ export async function receiveStockBatchAction(form: FormData) {
       const file = form.get(`image-${index}`);
       return file instanceof File && file.size ? await normalizeProductImage(file) : null;
     }));
-    const { data, error } = await supabase.rpc("receive_stock_batch_atomic", {
-      p_request_id: parsed.requestId, p_supplier_id: parsed.supplierId, p_rows: parsed.rows
+    const { data, error } = await supabase.rpc("receive_stock_batch_with_barcodes_atomic", {
+      p_request_id: parsed.requestId, p_supplier_id: parsed.supplierId,
+      p_rows: parsed.rows.map(row => row.barcode === undefined ? row : { ...row, barcode: normalizeBarcode(row.barcode) })
     });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(error.code === "23505" && /barcode/i.test(error.message)
+      ? "This barcode is already assigned to another product in your store." : error.message);
     const receipt = Array.isArray(data) ? data[0] : data;
     if (!receipt?.delivery_id) throw new Error("Stock receipt could not be confirmed.");
     const productMap = new Map<number, string>((receipt.products ?? []).map((entry: { index: number; productId: string }) => [entry.index, entry.productId]));

@@ -92,12 +92,12 @@ export function SupplierManagement({ initialReport, consignment = { metrics: [],
       </section>
       {notice && <div className={styles.notice} role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss"><X size={15} /></button></div>}
       {!consignmentReady && <p role="status" className="mb-4 rounded-lg border border-amber-300/40 bg-amber-900/25 p-3 text-sm text-amber-100">Consignment figures and payments will be available after the inventory migration is applied. Supplier records and supply history remain available.</p>}
-      {consignmentReady && <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Consignment KPIs">{[
+      {consignmentReady && <section className="mb-5 grid gap-3 sm:grid-cols-2 md:grid-cols-4 md:gap-2 min-[1200px]:gap-3" aria-label="Consignment KPIs">{[
         ["Consignment Stock Received", quantities(consignment.metrics, "received")],
         ["Consignment Stock Sold", quantities(consignment.metrics, "sold")],
         ["Remaining Consignment Stock", quantities(consignment.metrics, "remaining")],
         ["Amount Owed to Suppliers", detailMoney(consignment.total.owed)]
-      ].map(([title, value]) => <article key={title} className="rounded-xl border border-emerald-300/25 bg-[#0b1a11] p-4"><h2 className="text-xs font-bold text-white/65">{title}</h2><p className="mt-2 text-lg font-extrabold text-lime-200">{value}</p></article>)}</section>}
+      ].map(([title, value]) => <article key={title} className="min-w-0 rounded-xl border border-emerald-300/25 bg-[#0b1a11] p-4 md:p-2.5 min-[1200px]:p-4"><h2 className="break-words text-xs font-bold leading-tight text-white/65">{title}</h2><p className="mt-2 break-words text-lg font-extrabold leading-tight text-lime-200 md:mt-1 md:text-base min-[1200px]:mt-2 min-[1200px]:text-lg">{value}</p></article>)}</section>}
       <SupplyHistoryOverview initialReport={initialReport} onRegister={() => setEditing(null)} onViewSupplier={id => void viewSupplier(id)} />
     </div>
     {viewing && <SupplierDetails supplier={viewing.supplier} currentMonth={currentMonth} history={viewing.history} metrics={consignment.metrics.filter(item => item.supplierId === viewing.supplier.id)} summary={consignment.bySupplier[viewing.supplier.id]} consignmentReady={consignmentReady} onClose={() => setViewing(null)} onEdit={() => { setEditing(viewing.supplier); setViewing(null); }} />}

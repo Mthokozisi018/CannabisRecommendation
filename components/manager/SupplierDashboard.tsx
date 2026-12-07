@@ -188,14 +188,14 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
       </header>
       <div className={styles.contentArea}>
       {paymentNotice && <p role="status" className="mb-4 rounded-lg border border-lime-300/45 bg-emerald-800/60 p-3 text-sm font-bold">{paymentNotice}</p>}
-      <section aria-label="Supplier KPIs" className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section aria-label="Supplier KPIs" className="mb-5 grid gap-3 sm:grid-cols-2 md:grid-cols-5 md:gap-2 min-[1200px]:gap-3">
         {[
           ["Outstanding Consignment Balance", money(overview.outstanding)],
           ["Consignment Stock Received", quantityGroup(overview.received)],
           ["Consignment Stock Sold", quantityGroup(overview.sold)],
           ["Remaining Consignment Stock", quantityGroup(overview.remaining)],
           ["Total Amount Paid", money(overview.paid)]
-        ].map(([label, value], index) => <article key={label} className={`${styles.kpiCard} ${styles.kpiPrimary} p-4 ${index===0 ? "sm:col-span-2 xl:col-span-1" : ""}`}><h2 className="text-sm font-bold text-white/85">{label}</h2><p className={`mt-2 font-black text-lime-200 ${index===0 ? "text-3xl" : "text-lg"}`}>{value}</p></article>)}
+        ].map(([label, value], index) => <article key={label} className={`${styles.kpiCard} ${styles.kpiPrimary} min-w-0 p-4 md:p-2.5 min-[1200px]:p-4 ${index===0 ? "sm:col-span-2 md:col-span-1" : ""}`}><h2 className="break-words text-sm font-bold leading-tight text-white/85 md:text-xs min-[1200px]:text-sm">{label}</h2><p className={`mt-2 break-words font-black leading-tight text-lime-200 md:mt-1 min-[1200px]:mt-2 ${index===0 ? "text-3xl md:text-base min-[1200px]:text-3xl" : "text-lg md:text-base min-[1200px]:text-lg"}`}>{value}</p></article>)}
       </section>
       {overview.credit>0 && <p className="mb-4 rounded-lg border border-orange-300/40 bg-orange-900/30 p-3 text-sm">Supplier credit from later adjustments: {money(overview.credit)}. New payments are disabled until the credit is used.</p>}
       <section className={`${styles.glassPanel} p-4 sm:p-5`}>

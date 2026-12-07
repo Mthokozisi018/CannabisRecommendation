@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { buildStockTakeHistoryPdf } from "@/lib/manager/stock-take-history-pdf";
+import { requireActiveManagerDashboardSession } from "@/lib/dashboard-session";
 import ExcelJS from "exceljs";
 import { searchManagerStockTakeHistory, stockTakeHistoryFiltersSchema, type StockTakeHistoryRow } from "@/lib/manager/stock-take-history";
 
@@ -38,35 +39,7 @@ async function exportRows(input: unknown) {
     const next = await searchManagerStockTakeHistory({ ...filters, page, pageSize: 100 });
     rows.push(...next.rows);
   }
-  return rows;
-}
-
-async function pdfReport(rows: StockTakeHistoryRow[]) {
-  const pdf = await PDFDocument.create();
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const width = 842; const height = 595; const margin = 38;
-  let page = pdf.addPage([width, height]); let y = height - 45;
-  const ascii = (value: string) => value.normalize("NFKD").replace(/[^\x20-\x7E]/g, "?");
-  const draw = (value: string, size = 9, strong = false, color = rgb(0.12, 0.2, 0.14)) => {
-    page.drawText(ascii(value).slice(0, 145), { x: margin, y, size, font: strong ? bold : regular, color });
-    y -= size + 7;
-  };
-  const nextPage = () => { page = pdf.addPage([width, height]); y = height - 40; };
-  draw("GreenChoice - Stock Taking History", 18, true);
-  draw(`Exported ${time(new Date().toISOString())} | ${rows.length} records`, 10);
-  y -= 10;
-  for (const row of rows) {
-    if (y < 100) nextPage();
-    page.drawRectangle({ x: margin - 5, y: y - 29, width: width - margin * 2 + 10,
-      height: 48, color: rgb(0.93, 0.97, 0.94) });
-    draw(`${time(row.completed_at)} | ${row.product_name_snapshot} | ${row.category_snapshot} | ${values(row)[3]} | ${row.location}`, 9, true);
-    draw(`Previous ${row.previous_quantity} ${row.unit_snapshot} | Counted ${row.counted_quantity} ${row.unit_snapshot} | Difference ${row.difference} ${row.unit_snapshot} | ${values(row)[8]} | ${row.actor_name_snapshot}`, 8);
-    const details = values(row);
-    draw(`Reason: ${details[10]} | ${row.reference.startsWith("ST-LEGACY-") ? "Historical reason" : "Discrepancy"}: ${row.reference.startsWith("ST-LEGACY-") ? details[12] : details[11]}`, 8);
-    y -= 12;
-  }
-  return pdf.save();
+  return { rows, summary: result.summary, filters };
 }
 
 export async function GET(request: NextRequest) {
@@ -75,7 +48,7 @@ export async function GET(request: NextRequest) {
     if (format !== "csv" && format !== "xlsx" && format !== "pdf") {
       return new Response("Unsupported export format.", { status: 400 });
     }
-    const rows = await exportRows(Object.fromEntries(request.nextUrl.searchParams));
+    const { rows, summary, filters } = await exportRows(Object.fromEntries(request.nextUrl.searchParams));
     let bytes: Uint8Array<ArrayBufferLike>;
     let type: string;
     if (format === "csv") {
@@ -93,7 +66,8 @@ export async function GET(request: NextRequest) {
       bytes = new Uint8Array(await workbook.xlsx.writeBuffer());
       type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     } else {
-      bytes = await pdfReport(rows);
+      const session = await requireActiveManagerDashboardSession();
+      bytes = await buildStockTakeHistoryPdf({ rows, summary, filters, storeName: session.storeName, generatedAt: new Date() });
       type = "application/pdf";
     }
     return new Response(Uint8Array.from(bytes).buffer, { headers: {

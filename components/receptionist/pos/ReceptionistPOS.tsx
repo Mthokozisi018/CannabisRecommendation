@@ -17,11 +17,13 @@ import { FilterPanel } from "@/components/receptionist/pos/FilterPanel";
 import { FooterTimestamp } from "@/components/receptionist/pos/FooterTimestamp";
 import { ProductDescriptionModal } from "@/components/receptionist/pos/ProductDescriptionModal";
 import { ProductGrid } from "@/components/receptionist/pos/ProductGrid";
+import { useBackgroundBarcodeScanner } from "@/components/receptionist/pos/use-background-barcode-scanner";
+import { findBarcodeProduct, UNKNOWN_BARCODE_MESSAGE } from "@/lib/barcodes";
 import { getPOSProductCartDetails } from "@/components/receptionist/pos/product-display";
 import { indexPOSProducts, searchPOSProducts } from "@/components/receptionist/pos/product-search";
 import { clearSaleSnapshot, readSaleSnapshot, restoreSaleCart, writeSaleSnapshot } from "@/components/receptionist/pos/sale-session";
 import type { CartItem, POSMessage, ReceptionistPOSProps, SelectedPOSCustomer, SubcategoryOption } from "@/components/receptionist/pos/pos-types";
-import { allowedCategorySlugs, canAddProduct, categoryUsesSecondaryFilter, cultivationKey, displaySubcategory, getCultivationOptions, normalize, preferredSubcategoryOrder, resolveProductSelection, subcategoryKey } from "@/components/receptionist/pos/pos-helpers";
+import { addScannedProductToCart, allowedCategorySlugs, canAddProduct, categoryUsesSecondaryFilter, cultivationKey, displaySubcategory, getCultivationOptions, normalize, preferredSubcategoryOrder, resolveProductSelection, subcategoryKey } from "@/components/receptionist/pos/pos-helpers";
 
 const POS_SELECTION_STORAGE_KEY = "greenchoice:receptionist-pos-selection";
 const ADD_TO_CART_FEEDBACK_MS = 3200;
@@ -393,6 +395,23 @@ export function ReceptionistPOS({
     setNotice({ id: ++noticeIdRef.current, tone: "success", text: "Product added to cart", durationMs: ADD_TO_CART_FEEDBACK_MS });
   }, [cart]);
 
+  const scanProduct = useCallback((barcode: string) => {
+    setMessage(null);
+    const product = findBarcodeProduct(products, barcode);
+    if (!product) { setMessage({ tone: "error", text: UNKNOWN_BARCODE_MESSAGE }); return; }
+    setCart(current => {
+      const result = addScannedProductToCart(current, product);
+      if (result.error) setMessage({ tone: "error", text: result.error });
+      else {
+        setAddedProductId(product.id);
+        setNotice({ id: ++noticeIdRef.current, tone: "success", text: `${product.name} added to cart`, durationMs: ADD_TO_CART_FEEDBACK_MS });
+      }
+      return result.cart;
+    });
+  }, [products]);
+
+  useBackgroundBarcodeScanner(scanProduct, !customerDialogOpen && !transactionView && !isPending);
+
   const changeQuantity = useCallback((productId: string, delta: number) => {
     setMessage(null);
     setCart((current) =>
@@ -549,7 +568,7 @@ export function ReceptionistPOS({
         </div>
       </header>
 
-      <div className="grid flex-1 gap-x-5 pb-3 xl:grid-cols-[minmax(0,936px)_minmax(400px,460px)] xl:justify-between">
+      <div className="grid flex-1 min-w-0 gap-x-5 pb-3 md:grid-cols-[minmax(0,1fr)_minmax(0,320px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] xl:grid-cols-[minmax(0,936px)_minmax(0,400px)] 2xl:grid-cols-[minmax(0,936px)_minmax(0,460px)] xl:justify-between">
         <section className="min-w-0 pt-3 xl:pt-2">
           <label className="mb-3 block text-sm font-bold text-white">Search products across all categories<input type="search" value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search by product name" className="mt-1 block w-full rounded-xl border border-emerald-300/40 bg-[#0b1c12] px-4 py-3 text-white placeholder:text-white/45 focus:border-emerald-200 focus:outline-none" /></label>
           <FilterPanel
@@ -583,9 +602,9 @@ export function ReceptionistPOS({
           </div>
         </section>
 
-        <div className="contents xl:block xl:self-start">
-          <div aria-label="Customer registration" className={`order-first grid ${isDemo ? "grid-cols-2" : "grid-cols-[minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1fr)]"} items-stretch gap-2 py-2 [&>button]:min-w-0 [&>button]:px-2 [&>button]:text-xs sm:[&>button]:px-3 sm:[&>button]:text-sm [&>p]:col-span-full`}>
-            {!isDemo && <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#16c78c]/70 bg-[#063b2d] px-3 py-2 text-sm font-black text-[#d7fff0] transition hover:border-[#56f0ba] hover:bg-[#08523e]" onClick={() => setTransactionView({})}>Previous Transactions</button>}
+        <div className="min-w-0 self-start">
+          <div aria-label="Customer registration" className={`grid ${isDemo ? "grid-cols-2" : "grid-cols-3"} items-stretch gap-1.5 py-2 sm:gap-2 [&>button]:min-w-0 [&>button]:min-h-12 [&>button]:px-1 [&>button]:text-[11px] [&>button]:leading-tight sm:[&>button]:px-2 sm:[&>button]:text-xs xl:[&>button]:px-3 xl:[&>button]:text-sm md:[&>button>svg]:hidden xl:[&>button>svg]:block [&>p]:col-span-full`}>
+            {!isDemo && <button type="button" aria-label="Previous Transactions" className="inline-flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg border border-[#16c78c]/70 bg-[#063b2d] px-3 py-2 text-center text-sm font-black text-[#d7fff0] transition hover:border-[#56f0ba] hover:bg-[#08523e]" onClick={() => setTransactionView({})}><span>Previous</span><span>Transactions</span></button>}
             <StaffCustomerOnboarding onRegistered={phoneNumber => { setRegisteredCustomerPhone(phoneNumber); setCustomerDialogOpen(true); }} />
           </div>
 
@@ -594,7 +613,7 @@ export function ReceptionistPOS({
             ref={checkoutSectionRef}
             tabIndex={-1}
             aria-label="Current Sale checkout section"
-            className="mt-5 scroll-mt-4 self-start outline-none focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503] xl:mt-3"
+            className="mt-3 scroll-mt-4 self-start outline-none focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503]"
           >
             <CartPanel
               cart={cart}

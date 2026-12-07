@@ -32,6 +32,8 @@ type ProductRow = {
   image_path: string | null;
   size_label: string | null;
   package_size_grams?: number | null;
+  barcode?: string | null;
+  barcode_active?: boolean;
   strain_type: string | null;
   created_at: string | null;
   inventory_stock?: ProductStockRow;
@@ -52,6 +54,8 @@ export type ReceptionistProduct = {
   imagePath: string | null;
   sizeLabel: string | null;
   packageSizeGrams?: number | null;
+  barcode?: string | null;
+  barcodeActive?: boolean;
   strainType: string | null;
   sellingPrice: number;
   productStatus: string;
@@ -85,12 +89,7 @@ function missingSchemaMessage(message: string) {
   return lower.includes("schema cache") || lower.includes("could not find the table") || lower.includes("does not exist");
 }
 
-function missingPosVisibilityColumn(message: string) {
-  return message.toLowerCase().includes("is_visible_on_pos");
-}
-
-const receptionistProductSelect = "id, product_name, category, subcategory, cultivation_type, package_size_grams, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, is_visible_on_pos, image_url, image_path, size_label, strain_type, created_at, inventory_stock(current_quantity, low_stock_threshold)";
-const receptionistProductSelectWithoutPosVisibility = "id, product_name, category, subcategory, cultivation_type, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, image_url, image_path, size_label, strain_type, created_at, inventory_stock(current_quantity, low_stock_threshold)";
+const receptionistProductSelect = "id, product_name, category, subcategory, cultivation_type, package_size_grams, barcode, barcode_active, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, is_visible_on_pos, image_url, image_path, size_label, strain_type, created_at, inventory_stock(current_quantity, low_stock_threshold)";
 
 function nullableNumber(value: number | string | null | undefined) {
   if (value === null || value === undefined || value === "") return null;
@@ -143,6 +142,8 @@ function normalizeProduct(row: ProductRow): ReceptionistProduct {
     imagePath: row.image_path,
     sizeLabel: packageSizeGrams ? `${packageSizeGrams}g` : row.size_label,
     packageSizeGrams,
+    barcode: row.barcode ?? null,
+    barcodeActive: row.barcode_active !== false,
     strainType: row.strain_type,
     sellingPrice: Number(row.price ?? 0),
     productStatus: row.product_status || "inactive",
@@ -192,41 +193,21 @@ function filterProducts(products: ReceptionistProduct[], params?: { category?: s
 }
 
 async function loadVisiblePosProducts(client: SupabaseProductClient, storeId: string) {
-  const primaryQuery = await client
-    .from("products")
-    .select(receptionistProductSelect)
-    .is("deleted_at", null)
-    .eq("store_id", storeId)
-    .eq("product_status", "active")
-    .eq("is_visible_on_pos", true)
-    .order("product_name", { ascending: true });
-
-  let data: unknown[] | null = primaryQuery.data as unknown[] | null;
-  let error = primaryQuery.error;
-
-  if (error && error.message.toLowerCase().includes("package_size_grams")) {
-    const fallbackQuery = await client
-      .from("products")
-      .select(receptionistProductSelect.replace("package_size_grams, ", ""))
-      .is("deleted_at", null)
-      .eq("store_id", storeId)
-      .eq("product_status", "active")
-      .eq("is_visible_on_pos", true)
-      .order("product_name", { ascending: true });
-    data = fallbackQuery.data as unknown[] | null;
-    error = fallbackQuery.error;
-  }
-
-  if (error && missingPosVisibilityColumn(error.message)) {
-    const fallbackQuery = await client
-      .from("products")
-      .select(receptionistProductSelectWithoutPosVisibility)
-      .is("deleted_at", null)
-      .eq("store_id", storeId)
-      .eq("product_status", "active")
-      .order("product_name", { ascending: true });
-    data = fallbackQuery.data as unknown[] | null;
-    error = fallbackQuery.error;
+  let selection = receptionistProductSelect;
+  let data: unknown[] | null = null;
+  let error: { message: string } | null = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    let query = client.from("products").select(selection)
+      .is("deleted_at", null).eq("store_id", storeId).eq("product_status", "active");
+    if (selection.includes("is_visible_on_pos, ")) query = query.eq("is_visible_on_pos", true);
+    const result = await query.order("product_name", { ascending: true });
+    data = result.data as unknown[] | null;
+    error = result.error;
+    if (!error) break;
+    const missing = ["barcode_active", "barcode", "package_size_grams", "is_visible_on_pos"]
+      .find(column => error?.message.includes(column) && selection.includes(`${column}, `));
+    if (!missing) break;
+    selection = selection.replace(`${missing}, `, "");
   }
 
   return { data, error };

@@ -61,6 +61,12 @@
 .supplierGroup, .supplierMeta { display: contents; }
 .unitCost { margin-top: 12px; max-width: 300px; }
 .details > .unitCost { margin-top: 12px; }
+.barcodeRow { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
+.barcodeRow label { min-width: min(260px, 100%); flex: 1; }
+.barcodeLabel { display: inline-flex; align-items: center; gap: 7px; color: inherit !important; }
+.barcodeLabel svg { color: var(--accent); width: 18px; height: 18px; }
+.barcodeRow .secondary { min-width: 130px; }
+.barcodeRow .error { width: 100%; }
 .creation { margin-top: 14px; padding-top: 14px; border-top: 1px solid #355c30; }
 .creationTitle { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 12px; }
 .creationTitle button { min-width: 44px; min-height: 44px; border: 1px solid #46624d; background: #071d12; }

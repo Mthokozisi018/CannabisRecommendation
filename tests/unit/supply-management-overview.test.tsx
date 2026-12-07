@@ -18,6 +18,18 @@ const initialResult: SupplyOverviewResult = {
 afterEach(() => { cleanup(); refresh.mockReset(); });
 
 describe("supply management overview", () => {
+  it("shows only the date and time in compact transaction rows", () => {
+    render(<SupplyManagementOverview initialResult={initialResult} onViewSupplier={vi.fn()} />);
+    const row = screen.getAllByRole("button", { name: /^Expand supply/ })[0];
+    const transaction = initialResult.transactions[0];
+    const dateCell = row.querySelector(":scope > span:first-child");
+    expect(dateCell?.textContent).toContain(transaction.dateTime);
+    expect(dateCell?.textContent).not.toContain(transaction.reference);
+    expect(row.className).toContain("min-h-12");
+    expect(row.className).toContain("md:grid-cols-3");
+    expect(row.className).toContain("[&>span]:lg:py-1.5");
+  });
+
   it("puts filters in heading cells and preserves full expanded product details", () => {
     const viewProfile = vi.fn();
     render(<SupplyManagementOverview initialResult={initialResult} onViewSupplier={viewProfile} />);
@@ -43,6 +55,7 @@ describe("supply management overview", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: "This Week" }));
     expect(refresh).toHaveBeenCalledWith(expect.objectContaining({ period: "week", page: 1 }));
     expect(screen.getByRole("button", { name: "Filter Date & Time: This Week" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Filter Date & Time: This Week" }).textContent).toMatch(/Week [1-6]/);
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Filter Category: All Categories" }));
     fireEvent.keyDown(document, { key: "Escape" });
@@ -54,7 +67,7 @@ describe("supply management overview", () => {
     render(<SupplyManagementOverview initialResult={initialResult} onViewSupplier={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Filter Date & Time: All History" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "This Year" }));
-    expect(screen.getByRole("button", { name: "Filter Date & Time: This Year" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Filter Date & Time: This Year" }).textContent).toContain(new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: "Africa/Johannesburg" }).format(new Date()));
     await waitFor(() => expect(screen.getByText("2 transactions")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Filter Category: All Categories" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Flower" }));
@@ -69,7 +82,18 @@ describe("supply management overview", () => {
       filters: { ...initialResult.filters, supplier: supplier.id, recordedBy: recorder.id } }} onViewSupplier={vi.fn()} />);
     expect(screen.getByRole("button", { name: `Filter Supplier: ${supplier.name}` })).toBeTruthy();
     expect(screen.getByRole("button", { name: `Filter Recorded By: ${recorder.name}` })).toBeTruthy();
-    expect(screen.getByTitle(supplier.name)).toBeTruthy();
-    expect(screen.getByTitle(recorder.name)).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: `Filter Supplier: ${supplier.name}` })).getByTitle(supplier.name)).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: `Filter Recorded By: ${recorder.name}` })).getByTitle(recorder.name)).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: `Filter Supplier: ${supplier.name}` })).getByTitle(supplier.name).className).toContain("border-[#a6f57d]");
+    expect(within(screen.getByRole("button", { name: "Filter Category: All Categories" })).getByTitle("All Categories").className).toContain("bg-[#173b25]");
+  });
+
+  it("shows the current month detail only for the monthly date filter", () => {
+    render(<SupplyManagementOverview initialResult={initialResult} onViewSupplier={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Filter Date & Time: All History" }).textContent).not.toMatch(/Week \d|\b20\d\d\b/);
+    cleanup();
+    render(<SupplyManagementOverview initialResult={{ ...initialResult, filters: { ...initialResult.filters, period: "month" } }} onViewSupplier={vi.fn()} />);
+    const month = new Intl.DateTimeFormat("en-ZA", { month: "short", timeZone: "Africa/Johannesburg" }).format(new Date());
+    expect(screen.getByRole("button", { name: "Filter Date & Time: This Month" }).textContent).toContain(month);
   });
 });

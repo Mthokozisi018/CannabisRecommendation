@@ -2,6 +2,8 @@ import type { ReceptionistProduct } from "@/lib/receptionist/products";
 import { categoryAllowsCultivationType, CULTIVATION_TYPES, isProductCategory, PRODUCT_SUBCATEGORIES, VAPE_STRAIN_TYPES } from "@/lib/manager/options";
 import type { ReceptionistCategory } from "@/lib/receptionist/products";
 import type { CultivationOption } from "@/components/receptionist/pos/pos-types";
+import type { CartItem } from "@/components/receptionist/pos/pos-types";
+import { getPOSProductCartDetails } from "@/components/receptionist/pos/product-display";
 
 export function normalize(value: string) {
   return value.trim().toLowerCase();
@@ -39,6 +41,20 @@ export function displaySubcategory(value: string) {
 
 export function canAddProduct(product: ReceptionistProduct) {
   return Boolean(product.id && product.isActive && product.quantityAvailable > 0 && Number.isFinite(product.sellingPrice) && product.sellingPrice >= 0);
+}
+
+export function addScannedProductToCart(cart: CartItem[], product: ReceptionistProduct): { cart: CartItem[]; error?: string } {
+  if (!canAddProduct(product)) {
+    return { cart, error: "This product is unavailable, out of Floor Stock, or has an invalid price." };
+  }
+  const existing = cart.find(item => item.productId === product.id);
+  if (existing && existing.quantity >= product.quantityAvailable) {
+    return { cart, error: "Not enough Floor Stock available for this product." };
+  }
+  const details = getPOSProductCartDetails(product);
+  return { cart: existing
+    ? cart.map(item => item.productId === product.id ? { ...item, ...details, quantity: item.quantity + 1 } : item)
+    : [...cart, { productId: product.id, ...details, quantity: 1 }] };
 }
 
 export function stockLabel(quantity: number) {

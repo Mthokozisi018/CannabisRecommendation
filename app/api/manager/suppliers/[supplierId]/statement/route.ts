@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
 import ExcelJS from "exceljs";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { buildSupplierStatementPdf } from "@/lib/manager/supplier-statement-pdf";
 import { z } from "zod";
+import { requireActiveManagerDashboardSession } from "@/lib/dashboard-session";
 import {
   getSupplierOverview, getSupplierStatementTotals, getSupplierTab,
   type SupplierOverview, type SupplierPaymentRow, type SupplierReceivedRow, type SupplierSoldRow, type SupplierTab
@@ -61,42 +62,6 @@ function statementLines(supplier: SupplierOverview["supplier"], startDate: strin
     row.remaining_balance == null ? "" : String(row.remaining_balance)]));
   return lines;
 }
-async function pdfBytes(lines: Line[]) {
-  const pdf = await PDFDocument.create();
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const width=842, height=595, margin=34;
-  let page=pdf.addPage([width,height]), y=height-36;
-  for (const line of lines) {
-    const heading=line.length===1;
-    if (!line.length) { y-=8; continue; }
-    const ascii=line.join("  |  ").normalize("NFKD").replace(/[^\x20-\x7e]/g,"?");
-    const size=heading?11:8, font=heading?bold:regular;
-    const chunks: string[]=[];
-    let current="";
-    for (const word of ascii.split(/\s+/)) {
-      const candidate=current ? `${current} ${word}` : word;
-      if (current && font.widthOfTextAtSize(candidate,size)>width-margin*2) {
-        chunks.push(current); current=word;
-      } else current=candidate;
-    }
-    if (current) chunks.push(current);
-    const step=heading?16:13;
-    if (y-chunks.length*step<42) { page=pdf.addPage([width,height]); y=height-36; }
-    if (heading) page.drawRectangle({ x:margin-4,y:y-chunks.length*step+2,
-      width:width-margin*2+8,height:chunks.length*step+6,color:rgb(0.05,0.30,0.17) });
-    chunks.forEach(chunk => {
-      page.drawText(chunk,{ x:margin,y,size,font,
-        color:heading?rgb(1,1,1):rgb(0.1,0.2,0.14) });
-      y-=step;
-    });
-    if (heading) y-=5;
-  }
-  pdf.getPages().forEach((entry,index) => entry.drawText(`Page ${index+1} of ${pdf.getPageCount()}`, {
-    x:width-margin-75,y:20,size:8,font:regular,color:rgb(0.3,0.4,0.33)
-  }));
-  return pdf.save();
-}
 export async function GET(request: NextRequest, context: { params: Promise<{ supplierId: string }> }) {
   try {
     const { supplierId } = await context.params;
@@ -124,7 +89,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ sup
       bytes=new Uint8Array(await workbook.xlsx.writeBuffer());
       type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     } else {
-      bytes=await pdfBytes(lines); type="application/pdf";
+      const session = await requireActiveManagerDashboardSession();
+      bytes=await buildSupplierStatementPdf({ supplier: overview.supplier, storeName: session.storeName,
+        startDate, endDate, summary, received: received as SupplierReceivedRow[], sold: sold as SupplierSoldRow[],
+        payments: payments as SupplierPaymentRow[], generatedAt: new Date() }); type="application/pdf";
     }
     return new Response(Uint8Array.from(bytes).buffer,{headers:{
       "Content-Type":type,"Content-Disposition":`attachment; filename="supplier-statement-${supplierId}.${format}"`,

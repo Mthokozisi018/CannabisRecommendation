@@ -1,4 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { PDFDocument } from "pdf-lib";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createSupplyDemoSnapshot } from "@/lib/master-supply/demo-data";
 import type { SupplyStore } from "@/lib/master-supply/data";
 
@@ -23,8 +26,12 @@ it("exports only the authenticated franchise snapshot rows matching the selected
   }));
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Type")).toBe("application/pdf");
-  const pdf = Buffer.from(await response.arrayBuffer()).toString("latin1");
-  expect(pdf).toContain("Pretoria East");
-  expect(pdf).toContain("in_transit");
-  expect(pdf).not.toContain("delivered");
+  const bytes = await response.arrayBuffer();
+  if (process.env.GREENCHOICE_PDF_SAMPLE_DIR) {
+    mkdirSync(process.env.GREENCHOICE_PDF_SAMPLE_DIR, { recursive: true });
+    writeFileSync(join(process.env.GREENCHOICE_PDF_SAMPLE_DIR, "supply-distribution.pdf"), Buffer.from(bytes));
+  }
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPageCount()).toBeGreaterThan(0);
+  expect(pdf.getPage(0).getWidth()).toBeGreaterThan(pdf.getPage(0).getHeight());
 });

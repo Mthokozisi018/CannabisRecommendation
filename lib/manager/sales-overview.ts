@@ -42,6 +42,7 @@ export type ManagerSalesTransaction = {
   itemCount: number;
   recordedTotal: number;
   refundedAmount: number;
+  hasRelevantHistory: boolean;
   itemSubtotal: number;
   needsReconciliation: boolean;
   items: ManagerSalesItem[];
@@ -170,6 +171,7 @@ export function buildManagerSalesReport(
       itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
       recordedTotal,
       refundedAmount: numberValue(sale.refunded_amount),
+      hasRelevantHistory: numberValue(sale.refunded_amount) > 0,
       itemSubtotal,
       needsReconciliation: Math.abs(itemSubtotal - recordedTotal) >= 0.01,
       items
@@ -228,6 +230,14 @@ export function buildManagerSalesReport(
     totalPages,
     emptyReason
   };
+}
+
+export function addRelevantSaleHistory(report: ManagerSalesReport, events: readonly { sale_id: string; kind: string }[]): ManagerSalesReport {
+  const changedSaleIds = new Set(events.filter((event) => event.kind === "refund" || event.kind === "payment_correction").map((event) => event.sale_id));
+  return { ...report, transactions: report.transactions.map((transaction) => ({
+    ...transaction,
+    hasRelevantHistory: transaction.refundedAmount > 0 || changedSaleIds.has(transaction.saleId)
+  })) };
 }
 
 function schemaMissing(message: string) {
@@ -302,7 +312,7 @@ export async function getManagerSalesReport(session: DashboardSession, input: un
       if (key && !known.has(key)) { staff.push(row); known.add(key); }
     });
   }
-  const report = buildManagerSalesReport({ sales, items, customers, staff }, filters, options.includeAll, calendarSales ? {
+  let report = buildManagerSalesReport({ sales, items, customers, staff }, filters, options.includeAll, calendarSales ? {
     weekSales: calendarSales[1],
     monthSales: calendarSales[0],
     yearSales: calendarSales[2],
@@ -310,6 +320,14 @@ export async function getManagerSalesReport(session: DashboardSession, input: un
     currentWeekLabel: kpiBounds.currentWeekLabel,
     currentMonthLabel: kpiBounds.currentMonthLabel
   } : undefined);
+  if (!options.includeAll && report.transactions.length) {
+    const { data, error } = await supabase.from("pos_sale_events").select("sale_id,kind")
+      .eq("store_id", storeId)
+      .in("sale_id", report.transactions.map((transaction) => transaction.saleId))
+      .in("kind", ["refund", "payment_correction"]);
+    if (error) throw new Error("Sales history indicators could not be loaded.");
+    report = addRelevantSaleHistory(report, data ?? []);
+  }
   await Promise.all(report.transactions.filter((transaction) => transaction.needsReconciliation).map((transaction) => logServerEvent("warn", "manager_sales_total_reconciliation_required", { saleId: transaction.saleId })));
   return report;
 }

@@ -4,10 +4,11 @@ import { useActionState, useEffect, useMemo, useRef, useState, useTransition } f
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Route } from "next";
-import { ArrowLeft, ArrowRight, Boxes, Droplet, ImagePlus, Info, Leaf, PackagePlus, Plus, RefreshCcw, ShieldCheck, ShoppingBag, Store, Syringe, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Boxes, Droplet, ImagePlus, Info, Leaf, PackagePlus, Plus, RefreshCcw, ScanBarcode, ShieldCheck, ShoppingBag, Store, Syringe, Trash2, Upload, UserRound, X } from "lucide-react";
 import { addInventoryStockAction, createProductAction } from "@/app/dashboard/manager/actions";
 import { receiveStockBatchAction } from "@/app/dashboard/manager/inventory/manage/batch-actions";
-import { registerAddStockSupplier, type AddStockSupplierState } from "@/app/dashboard/manager/inventory/manage/actions";
+import { registerAddStockSupplier, saveProductBarcodeAction, type AddStockSupplierState } from "@/app/dashboard/manager/inventory/manage/actions";
+import { barcodeError, normalizeBarcode } from "@/lib/barcodes";
 import { CULTIVATION_TYPES, isProductCategory, PRODUCT_CATEGORIES, PRODUCT_SUBCATEGORIES, type ProductCategory } from "@/lib/manager/options";
 import { SUPPLIER_CATEGORIES, supplierCategoryLabel, supplierSubcategories } from "@/lib/manager/supplier-options";
 import { hasAddStockClassification } from "@/lib/manager/add-stock-validation";
@@ -40,6 +41,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
   const [subcategory, setSubcategory] = useState("");
   const [cultivationType, setCultivationType] = useState("");
   const [productId, setProductId] = useState("");
+  const [barcode, setBarcode] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [productName, setProductName] = useState("");
   const [price, setPrice] = useState("");
@@ -61,6 +63,9 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
   const classification = hasAddStockClassification(category);
   const requiresSubtypeSelection = classification || category === "Accessories";
   const selectedProduct = localProducts.find((product) => product.id === productId);
+  const normalizedBarcode = normalizeBarcode(barcode);
+  const barcodeConflict = normalizedBarcode && localProducts.some(product => product.id !== productId && product.barcode === normalizedBarcode && product.barcode_active !== false);
+  const barcodeProblem = barcodeConflict ? "This barcode is already assigned to another product in your store." : normalizedBarcode ? barcodeError(normalizedBarcode) : null;
   const selectedSubtype = showCreate || requiresSubtypeSelection ? subcategory : selectedProduct?.subcategory ?? "";
   const supplierCategory = selectedProduct?.category === "Disposable Vapes" ? "Disposable Vapes" : category;
   const supplierSubtype = classification ? cultivationType : selectedSubtype;
@@ -77,7 +82,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
   const total = currentStock !== null && validQuantity ? Number(currentStock) + Number(quantity) : showCreate && !batchInventory ? 0 : null;
   const productSelectionReady = classification ? Boolean(subcategory && cultivationType) : !requiresSubtypeSelection || Boolean(subcategory);
   const createReady = productName.trim().length > 0 && money(price) && Number(price) > 0 && selectedSubtype && (category !== "Edibles" || (nonNegativeDecimal(thcPerUnitMg) && nonNegativeDecimal(thcPerPacketMg)));
-  const canSubmit = Boolean(category && productSelectionReady && validPackaging && !imageError && !pending && (showCreate ? createReady : selectedProduct) && (!batchInventory || !showCreate || validQuantity) && (batchInventory || !showCreate ? validQuantity && selectedSupplier && money(supplierUnitCost) : true));
+  const canSubmit = Boolean(category && productSelectionReady && validPackaging && !imageError && !barcodeProblem && !pending && (showCreate ? createReady : selectedProduct) && (!batchInventory || !showCreate || validQuantity) && (batchInventory || !showCreate ? validQuantity && selectedSupplier && money(supplierUnitCost) : true));
   const filteredProducts = useMemo(() => localProducts.filter((product) => {
     if (category === "Vape Cartridges" && product.category === "Disposable Vapes") return true;
     if (product.category !== category) return false;
@@ -90,7 +95,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
     if (imageInput.current) imageInput.current.value = "";
   }
   function clearProduct() {
-    setProductId(""); setShowCreate(false); setProductName(""); setPrice(""); setThcPerUnitMg(""); setThcPerPacketMg(""); setPackageSizeGrams(""); setCustomPackaging(false); clearPicture();
+    setProductId(""); setBarcode(""); setShowCreate(false); setProductName(""); setPrice(""); setThcPerUnitMg(""); setThcPerPacketMg(""); setPackageSizeGrams(""); setCustomPackaging(false); clearPicture();
   }
   function reset() {
     setCategory(""); setSubcategory(""); setCultivationType(""); setQuantity(""); setSupplierUnitCost(""); setSupplierId(""); setAcquisitionType("purchase"); clearProduct();
@@ -134,6 +139,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
   const previewImage = getProductImage({ image_url: imagePreview || savedImage, category, subcategory: selectedSubtype, cultivation_type: classification ? cultivationType : null });
   function submitBatch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (barcodeProblem) { showToast("error", "Barcode Could Not Be Saved", barcodeProblem); return; }
     if (!canSubmit || !selectedSupplier) return;
     const form = new FormData(event.currentTarget);
     const image = imageInput.current?.files?.[0];
@@ -145,7 +151,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
       cultivationType: classification ? cultivationType : selectedProduct?.cultivation_type ?? null,
       packageSizeGrams: category === "Flower" ? (showCreate ? (packageSizeGrams ? Number(packageSizeGrams) : null) : selectedProduct?.package_size_grams ?? null) : null,
       quantity: Number(quantity), sellingPrice: Number(showCreate ? price : selectedProduct?.price ?? 0),
-      unitCost: Number(supplierUnitCost), acquisitionType,
+      unitCost: Number(supplierUnitCost), acquisitionType, barcode: normalizedBarcode,
       thcPerUnitMg: category === "Edibles" && showCreate ? Number(thcPerUnitMg) : null,
       thcPerPacketMg: category === "Edibles" && showCreate ? Number(thcPerPacketMg) : null
     }] }));
@@ -155,6 +161,16 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
       setRequestId(crypto.randomUUID());
       reset();
       showToast("success", "Stock Updated Successfully", result.message);
+      router.refresh();
+    });
+  }
+  function saveBarcode() {
+    if (!selectedProduct || !normalizedBarcode || barcodeProblem || pending) return;
+    startBatch(async () => {
+      const result = await saveProductBarcodeAction(selectedProduct.id, barcode);
+      if (!result.ok) { showToast("error", "Barcode Could Not Be Saved", result.message); return; }
+      setLocalProducts(current => current.map(product => product.id === selectedProduct.id ? { ...product, barcode: result.barcode, barcode_active: true, barcode_source: "manufacturer" } : product));
+      showToast("success", "Barcode Saved", result.message);
       router.refresh();
     });
   }
@@ -191,7 +207,14 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
           {category === "Accessories" && <div className={styles.subcategorySelection}>
             <label>Accessory Type <span aria-hidden="true">*</span><select value={subcategory} onChange={(event) => { setSubcategory(event.target.value); clearProduct(); }} required><option value="">Select accessory type</option>{PRODUCT_SUBCATEGORIES.Accessories.map((item) => <option key={item}>{item}</option>)}</select></label>
           </div>}
-          <div className={styles.selectionRow}><label>Product <span aria-hidden="true">*</span><select value={productId} disabled={!category || !productSelectionReady || showCreate} onChange={(event) => { clearProduct(); setProductId(event.target.value); }}><option value="">{showCreate ? "Creating new product" : "Select product"}</option>{filteredProducts.map((product) => <option key={product.id} value={product.id}>{product.product_name}</option>)}</select></label><button type="button" className={styles.secondary} disabled={!category || !productSelectionReady} onClick={() => { clearProduct(); setQuantity(""); setShowCreate(true); if (!requiresSubtypeSelection) setSubcategory(PRODUCT_SUBCATEGORIES[category as ProductCategory][0]); }}><Plus />New Product</button></div>
+          <div className={styles.selectionRow}><label>Product <span aria-hidden="true">*</span><select value={productId} disabled={!category || !productSelectionReady || showCreate} onChange={(event) => { const next = localProducts.find(product => product.id === event.target.value); clearProduct(); setProductId(event.target.value); setBarcode(next?.barcode ?? ""); }}><option value="">{showCreate ? "Creating new product" : "Select product"}</option>{filteredProducts.map((product) => <option key={product.id} value={product.id}>{product.product_name}</option>)}</select></label><button type="button" className={styles.secondary} disabled={!category || !productSelectionReady} onClick={() => { clearProduct(); setQuantity(""); setShowCreate(true); if (!requiresSubtypeSelection) setSubcategory(PRODUCT_SUBCATEGORIES[category as ProductCategory][0]); }}><Plus />New Product</button></div>
+          {(showCreate || selectedProduct) && <div className={styles.barcodeRow}>
+            <label><span className={styles.barcodeLabel}><ScanBarcode size={18} aria-hidden="true" />Product Barcode</span>
+              <input value={barcode} maxLength={128} autoComplete="off" spellCheck={false} onChange={event => setBarcode(event.target.value)} onKeyDown={event => { if (event.key === "Enter" || event.key === "Return" || event.code === "NumpadEnter") event.preventDefault(); }} placeholder="Scan or enter barcode (optional)" />
+            </label>
+            {selectedProduct && <button type="button" className={styles.secondary} disabled={!normalizedBarcode || Boolean(barcodeProblem) || pending || (normalizedBarcode === (selectedProduct.barcode ?? "") && selectedProduct.barcode_active !== false)} onClick={saveBarcode}>Save Barcode</button>}
+            {barcodeProblem && <small role="alert" className={styles.error}>{barcodeProblem}</small>}
+          </div>}
           {category && productSelectionReady && !filteredProducts.length && !showCreate && <p className={styles.muted}>No products match this selection.</p>}
           {showCreate && <div className={styles.creation}>
             <div className={styles.creationTitle}><h3>New Product</h3><button type="button" onClick={clearProduct} aria-label="Cancel new product" title="Cancel new product"><X /></button></div>

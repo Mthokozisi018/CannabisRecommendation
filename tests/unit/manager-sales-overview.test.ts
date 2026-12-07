@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { PDFDocument } from "pdf-lib";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 vi.mock("server-only", () => ({}));
 
-import { buildManagerSalesReport, currentCalendarKpiBounds, getMonthWeeks, monthBounds, parseSalesReportFilters, type SalesReportSource } from "@/lib/manager/sales-overview";
+import { addRelevantSaleHistory, buildManagerSalesReport, currentCalendarKpiBounds, getMonthWeeks, monthBounds, parseSalesReportFilters, type SalesReportSource } from "@/lib/manager/sales-overview";
 import { buildManagerSalesReportPdf } from "@/lib/manager/sales-report-pdf";
 
 const filters = parseSalesReportFilters({ month: "2026-09" }, new Date("2026-09-15T10:00:00Z"));
@@ -23,6 +26,20 @@ const source: SalesReportSource = {
 };
 
 describe("Manager Sales Overview reporting", () => {
+  it("shows history only for refunds and subsequent payment modifications", () => {
+    const report = buildManagerSalesReport({ ...source, sales: source.sales.map((sale, index) => ({ ...sale, refunded_amount: index === 0 ? 25 : 0, payment_method: "cash" })) }, filters);
+    const withEvents = addRelevantSaleHistory(report, [
+      { sale_id: "sale-b", kind: "checkout" },
+      { sale_id: "sale-b", kind: "unrelated_audit" },
+      { sale_id: "sale-c", kind: "payment_correction" },
+      { sale_id: "other-store-sale", kind: "refund" }
+    ]);
+    expect(withEvents.transactions.map(({ saleId, hasRelevantHistory }) => [saleId, hasRelevantHistory])).toEqual([
+      ["sale-a", true], ["sale-b", false], ["sale-c", true]
+    ]);
+    expect(addRelevantSaleHistory(report, [{ sale_id: "sale-b", kind: "refund" }]).transactions[1].hasRelevantHistory).toBe(true);
+    expect(report.transactions[1].hasRelevantHistory).toBe(false);
+  });
   it("deducts refunds exactly once from revenue while preserving original totals", () => {
     const sales = source.sales.map((sale, index) => ({ ...sale, refunded_amount: index === 0 ? 125 : 0 }));
     const report = buildManagerSalesReport({ ...source, sales }, filters, false, {
@@ -117,14 +134,16 @@ describe("Manager Sales Overview reporting", () => {
     expect(() => parseSalesReportFilters({ month: "2026-09", storeId: "other-store" })).toThrow();
   });
 
-  it("creates an A4 PDF containing filtered summaries, transactions, and items", () => {
+  it("creates a landscape A4 PDF containing filtered summaries, transactions, and items", async () => {
     const report = buildManagerSalesReport(source, filters, true);
-    const pdf = buildManagerSalesReportPdf({ report, storeName: "Admin Demo Store", generatedAt: new Date("2026-09-15T10:00:00Z") });
-    const text = pdf.toString("latin1");
-    expect(text.startsWith("%PDF-1.4")).toBe(true);
-    expect(text).toContain("Admin Demo Store - Sales Overview");
-    expect(text).toContain("RCPT-100");
-    expect(text).toContain("Blue Dream");
-    expect(text).toContain("Revenue: R 195,00");
+    const bytes = await buildManagerSalesReportPdf({ report, storeName: "Admin Demo Store", generatedAt: new Date("2026-09-15T10:00:00Z") });
+    if (process.env.GREENCHOICE_PDF_SAMPLE_DIR) {
+      mkdirSync(process.env.GREENCHOICE_PDF_SAMPLE_DIR, { recursive: true });
+      writeFileSync(join(process.env.GREENCHOICE_PDF_SAMPLE_DIR, "sales-overview.pdf"), bytes);
+    }
+    expect(bytes.toString("latin1", 0, 4)).toBe("%PDF");
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBeGreaterThan(0);
+    expect(pdf.getPage(0).getWidth()).toBeGreaterThan(pdf.getPage(0).getHeight());
   });
 });

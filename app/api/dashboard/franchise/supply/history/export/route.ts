@@ -15,7 +15,7 @@ export async function POST(request:Request) {
     const filters=schema.parse(await request.json());
     const snapshot=await getFranchiseSupplySnapshot("history");
     const rows=filterSupplyHistory(snapshot,{...filters,period:filters.from||filters.to?"custom":"all_time"});
-    return new Response(buildSupplyHistoryPdf(rows,snapshot),{headers:{"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=greenchoice-master-supply-history.pdf","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    return new Response(Uint8Array.from(await buildSupplyHistoryPdf(rows,snapshot,filters)).buffer,{headers:{"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=greenchoice-master-supply-history.pdf","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
   } catch {
     return Response.json({error:"Distribution history could not be exported."},{status:400,headers:{"Cache-Control":"private, no-store"}});
   }

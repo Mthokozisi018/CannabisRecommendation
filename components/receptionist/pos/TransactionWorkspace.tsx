@@ -165,7 +165,7 @@ export function TransactionWorkspace({ saleId, onClose, onUpdated }: { saleId?: 
   </dialog>;
 }
 
-export function TransactionDetailsButton({ saleId, onUpdated }: { saleId: string; onUpdated?: () => void }) {
+export function TransactionDetailsButton({ saleId, onUpdated, variant = "default" }: { saleId: string; onUpdated?: () => void; variant?: "default" | "danger" }) {
   const [open, setOpen] = useState(false);
-  return <><button className="my-4 rounded-xl border border-emerald-500 px-4 py-3 font-bold text-emerald-200" onClick={() => setOpen(true)}>View payment, refunds and audit history</button>{open && <TransactionWorkspace saleId={saleId} onClose={() => setOpen(false)} onUpdated={onUpdated} />}</>;
+  return <><button type="button" className={variant === "danger" ? "my-4 rounded-xl border border-red-800 bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition hover:border-red-900 hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" : "my-4 rounded-xl border border-emerald-500 px-4 py-3 font-bold text-emerald-200"} onClick={() => setOpen(true)}>View payment, refunds and audit history</button>{open && <TransactionWorkspace saleId={saleId} onClose={() => setOpen(false)} onUpdated={onUpdated} />}</>;
 }

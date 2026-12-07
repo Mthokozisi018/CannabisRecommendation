@@ -70,7 +70,7 @@ function countDifference(row: StockTakeHistoryRow) {
 
 function recordedReasons(row: StockTakeHistoryRow) {
   const values = [
-    { label: "Purpose", text: row.session_reason },
+    { label: "Reason", text: row.session_reason },
     { label: "Discrepancy reason", text: row.discrepancy_reason },
     { label: "Notes", text: row.notes },
     { label: "Session notes", text: row.session_notes }

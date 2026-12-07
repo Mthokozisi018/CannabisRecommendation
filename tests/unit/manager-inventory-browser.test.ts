@@ -16,8 +16,9 @@ describe("ManagerInventoryBrowser", () => {
 
     expect(managerData).toContain("product_name, brand, category");
     expect(demoData).toContain("product_name, brand, category");
-    expect(browser).toContain('type InventoryView = "manage" | "low-stock" | "stock-taking" | "bank-floor"');
+    expect(browser).toContain('type InventoryView = "manage" | "barcodes" | "low-stock" | "stock-taking" | "bank-floor"');
     expect(browser).toContain('label: "Manage Inventory"');
+    expect(browser).toContain('label: "Barcode Management"');
     expect(browser).toContain('label: "Low Stock Alerts"');
     expect(browser).toContain('label: "Stock Taking"');
     expect(browser).toContain('label: "Bank & Floor"');

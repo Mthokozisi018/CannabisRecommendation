@@ -16,9 +16,7 @@ import { requireAssignedStoreId } from "@/lib/store-scope";
 import type { ProductCategory } from "@/lib/manager/options";
 
 const missingProductDatabaseMessage = "Product database tables are not set up yet. Please apply Supabase migrations.";
-const managerProductSelect = "id, product_name, brand, category, subcategory, cultivation_type, package_size_grams, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, is_visible_on_pos, image_bucket, image_path, image_url, created_at, updated_at, inventory_stock(current_quantity, low_stock_threshold, updated_at)";
-const managerProductSelectWithoutPackage = managerProductSelect.replace("package_size_grams, ", "");
-const managerProductSelectWithoutPosVisibility = "id, product_name, brand, category, subcategory, cultivation_type, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, image_bucket, image_path, image_url, created_at, updated_at, inventory_stock(current_quantity, low_stock_threshold, updated_at)";
+const managerProductSelect = "id, product_name, brand, category, subcategory, cultivation_type, package_size_grams, barcode, barcode_active, barcode_source, description, thc_per_unit_mg, thc_per_packet_mg, facet_values, price, product_status, is_visible_on_pos, image_bucket, image_path, image_url, created_at, updated_at, inventory_stock(current_quantity, low_stock_threshold, updated_at)";
 
 function managerDataError(error: { message: string }) {
   const lower = error.message.toLowerCase();
@@ -26,10 +24,6 @@ function managerDataError(error: { message: string }) {
     return new Error(missingProductDatabaseMessage);
   }
   return new Error(error.message);
-}
-
-function missingPosVisibilityColumn(error: { message: string }) {
-  return error.message.toLowerCase().includes("is_visible_on_pos");
 }
 
 export type ManagerInventoryProduct = {
@@ -40,6 +34,9 @@ export type ManagerInventoryProduct = {
   subcategory: string;
   cultivation_type: string | null;
   package_size_grams?: number | null;
+  barcode?: string | null;
+  barcode_active?: boolean;
+  barcode_source?: "manufacturer" | "internal" | null;
   description: string | null;
   thc_per_unit_mg: number | null;
   thc_per_packet_mg: number | null;
@@ -89,36 +86,20 @@ export async function listManagerProducts() {
   const cached = await cacheGet<ManagerInventoryProduct[]>(cacheKey);
   if (cached) return cached;
 
-  const primaryQuery = await supabase
-    .from("products")
-    .select(managerProductSelect)
-    .eq("store_id", storeId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false });
-
-  let data: unknown[] | null = primaryQuery.data as unknown[] | null;
-  let error = primaryQuery.error;
-
-  if (error && error.message.toLowerCase().includes("package_size_grams")) {
-    const fallbackQuery = await supabase
-      .from("products")
-      .select(managerProductSelectWithoutPackage)
-      .eq("store_id", storeId)
-      .is("deleted_at", null)
+  let selection = managerProductSelect;
+  let data: unknown[] | null = null;
+  let error: { message: string } | null = null;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const result = await supabase.from("products").select(selection)
+      .eq("store_id", storeId).is("deleted_at", null)
       .order("created_at", { ascending: false });
-    data = fallbackQuery.data as unknown[] | null;
-    error = fallbackQuery.error;
-  }
-
-  if (error && missingPosVisibilityColumn(error)) {
-    const fallbackQuery = await supabase
-      .from("products")
-      .select(managerProductSelectWithoutPosVisibility)
-      .eq("store_id", storeId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
-    data = fallbackQuery.data as unknown[] | null;
-    error = fallbackQuery.error;
+    data = result.data as unknown[] | null;
+    error = result.error;
+    if (!error) break;
+    const missing = ["barcode_active", "barcode_source", "barcode", "package_size_grams", "is_visible_on_pos"]
+      .find(column => error?.message.includes(column) && selection.includes(`${column}, `));
+    if (!missing) break;
+    selection = selection.replace(`${missing}, `, "");
   }
 
   if (error) throw managerDataError(error);

@@ -36,37 +36,38 @@ describe("manager inventory sections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stock Taking" }));
     const table = screen.getByRole("table", { name: "Stock taking inventory" });
     expect(within(table).getAllByRole("columnheader").map(header => header.textContent)).toEqual([
-      "Product", "Bank", "Floor Available", "Reserved", "Total", "Actions", "Difference", "Last Counted"
+      "Product", "Bank", "Floor Available", "Reserved", "Total", "Counted Quantity", "Difference", "Last Counted"
     ]);
     const difference = within(table).getByRole("cell", { name: "Difference for Golden Flower" });
-    expect(difference.textContent).toBe("—");
+    expect(within(table).getByRole("button", { name: "Count Bank" }).closest("td")?.nextElementSibling).toBe(difference);
+    expect(difference.lastElementChild?.textContent).toBe("—");
     fireEvent.click(screen.getByRole("button", { name: "Count Bank" }));
     expect(screen.getByText("Counting Bank").className).toContain("text-emerald-200");
-    expect(difference.textContent).toBe("-30");
-    expect(difference.firstElementChild?.className).toContain("text-red-200");
+    expect(difference.lastElementChild?.textContent).toBe("-30");
+    expect(difference.lastElementChild?.className).toContain("text-red-200");
     const plus = screen.getByRole("button", { name: "Increase bank count for Golden Flower" });
     for (let index = 0; index < 10; index += 1) fireEvent.click(plus);
     expect((screen.getByLabelText("Bank physical count for Golden Flower") as HTMLInputElement).value).toBe("10");
-    expect(difference.textContent).toBe("-20");
+    expect(difference.lastElementChild?.textContent).toBe("-20");
     fireEvent.change(screen.getByLabelText("Bank physical count for Golden Flower"), { target: { value: "30" } });
-    expect(difference.textContent).toBe("0");
-    expect(difference.firstElementChild?.className).toContain("text-slate-300");
+    expect(difference.lastElementChild?.textContent).toBe("0");
+    expect(difference.lastElementChild?.className).toContain("text-emerald-200");
     fireEvent.change(screen.getByLabelText("Bank physical count for Golden Flower"), { target: { value: "32" } });
-    expect(difference.textContent).toBe("+2");
-    expect(difference.firstElementChild?.className).toContain("text-emerald-200");
+    expect(difference.lastElementChild?.textContent).toBe("+2");
+    expect(difference.lastElementChild?.className).toContain("text-amber-200");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(difference.textContent).toBe("—");
+    expect(difference.lastElementChild?.textContent).toBe("—");
     expect(screen.queryByText("Counting Bank")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Count Floor" }));
     expect(screen.getByText("Counting Floor").className).toContain("text-teal-200");
-    expect(difference.textContent).toBe("-7");
+    expect(difference.lastElementChild?.textContent).toBe("-7");
     fireEvent.change(screen.getByLabelText("Floor physical count for Golden Flower"), { target: { value: "5" } });
-    expect(difference.textContent).toBe("-2");
+    expect(difference.lastElementChild?.textContent).toBe("-2");
     fireEvent.change(screen.getByLabelText("Floor physical count for Golden Flower"), { target: { value: "7" } });
-    expect(difference.textContent).toBe("0");
+    expect(difference.lastElementChild?.textContent).toBe("0");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Count Bank" }));
-    expect(difference.textContent).toBe("-30");
+    expect(difference.lastElementChild?.textContent).toBe("-30");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -108,6 +109,7 @@ describe("manager inventory sections", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Count Bank" })[0]);
     const first = screen.getByLabelText("Bank physical count for Berry Flower") as HTMLInputElement;
     fireEvent.click(screen.getByRole("button", { name: "Decrease bank count for Berry Flower" }));
+    expect(screen.getByRole("button", { name: "Decrease bank count for Berry Flower" }).className).toContain("bg-red-600");
     expect(first.value).toBe("0");
     fireEvent.change(first, { target: { value: "4" } });
     expect(first.value).toBe("4");
@@ -120,19 +122,22 @@ describe("manager inventory sections", () => {
     expect((screen.getByLabelText("Bank physical count for Golden Flower") as HTMLInputElement).value).toBe("2.5");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
-  it("shows all four buttons and opens stock taking and Bank/Floor tools", () => {
+  it("shows Barcode Management alongside stock taking and Bank/Floor tools", () => {
     const page = render(<ManagerInventoryBrowser products={[product]} locations={{ "product-a": { bank: 2, floor: 5, reserved: 0, total: 7 } }}
       stockFeaturesEnabled backHref="/dashboard/manager" storeName="Test" updateAction={noop} visibilityAction={noop} archiveAction={noop} />);
     const group = screen.getByRole("group", { name: "Inventory sections" });
     const buttons = Array.from(group.querySelectorAll("button"));
     expect(buttons.map(button => button.textContent?.replace(/\d+/g, "").trim())).toEqual([
-      "Manage Inventory", "Low Stock Alerts", "Stock Taking", "Bank & Floor"
+      "Manage Inventory", "Barcode Management", "Low Stock Alerts", "Stock Taking", "Bank & Floor"
     ]);
     expect(screen.queryByRole("link", { name: "Stock Taking History" })).toBeNull();
     fireEvent.click(buttons[1]);
     expect(buttons[1].getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByRole("link", { name: "Stock Taking History" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Barcode Management" })).toBeTruthy();
     fireEvent.click(buttons[2]);
+    expect(buttons[2].getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("link", { name: "Stock Taking History" })).toBeNull();
+    fireEvent.click(buttons[3]);
     const stockTaking = screen.getByRole("region", { name: "Physical stock taking" });
     expect(stockTaking).toBeTruthy();
     expect(screen.getByRole("link", { name: "Stock Taking History" }).getAttribute("href"))
@@ -144,7 +149,7 @@ describe("manager inventory sections", () => {
     expect(screen.getByLabelText("Bank physical count for Golden Flower")).toHaveProperty("value", "0");
     fireEvent.click(screen.getByRole("button", { name: "Review bank count for Golden Flower" }));
     expect(screen.getByRole("dialog").textContent).toContain("review bank 0");
-    fireEvent.click(buttons[3]);
+    fireEvent.click(buttons[4]);
     const bankFloor = screen.getByRole("region", { name: "Bank and Floor inventory" });
     expect(bankFloor).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Stock Taking History" })).toBeNull();
@@ -159,7 +164,7 @@ describe("manager inventory sections", () => {
   it("switches filtered products between cards and a table and remembers the selected view", () => {
     const storageKey = "greenchoice.manager.inventory.displayMode";
     window.localStorage.removeItem(storageKey);
-    const props = { products: [product], locations: { "product-a": { bank: 2, floor: 5, reserved: 0, total: 7 } },
+    const props = { products: [product], locations: { "product-a": { bank: 2, floor: 5, reserved: 2, total: 9 } },
       stockFeaturesEnabled: true, backHref: "/dashboard/manager", storeName: "Test",
       updateAction: noop, visibilityAction: noop, archiveAction: noop };
     const page = render(<ManagerInventoryBrowser {...props} />);
@@ -170,6 +175,7 @@ describe("manager inventory sections", () => {
     fireEvent.click(screen.getByRole("button", { name: /Sativa/ }));
     fireEvent.click(screen.getByRole("button", { name: /Indoor/ }));
     expect(screen.getByRole("article").textContent).toContain("Golden Flower");
+    expect(screen.getByRole("article").textContent).not.toContain("Reserved");
 
     fireEvent.click(within(viewButtons).getByRole("button", { name: "List View" }));
     expect(within(viewButtons).getByRole("button", { name: "List View" }).getAttribute("aria-pressed")).toBe("true");
@@ -179,6 +185,8 @@ describe("manager inventory sections", () => {
     expect(within(row).getAllByRole("button")).toHaveLength(1);
     fireEvent.click(within(row).getByRole("button", { name: "Manage Product" }));
     const popup = screen.getByRole("dialog", { name: "Manage Product: Golden Flower" });
+    expect(popup.textContent).not.toContain("Reserved");
+    expect(popup.textContent).toContain("Floor");
     expect(within(popup).getByAltText("Golden Flower product image")).toBeTruthy();
     expect(within(popup).getByText("Packaging:")).toBeTruthy();
     expect(within(popup).getByText("Bank")).toBeTruthy();
@@ -236,7 +244,7 @@ describe("manager inventory sections", () => {
     const empty = within(table).getByRole("row", { name: /Empty Flower/ });
     expect(healthy.textContent).toContain("3g");
     expect(healthy.textContent).toContain("10");
-    expect(healthy.textContent).toContain("1 reserved");
+    expect(healthy.textContent).not.toContain("reserved");
     expect(healthy.textContent).toContain("Healthy stock");
     expect(low.textContent).toContain("Low stock");
     expect(empty.textContent).toContain("Out of stock");
@@ -273,7 +281,7 @@ describe("manager inventory sections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stock Taking" }));
     const table = screen.getByRole("table", { name: "Stock taking inventory" });
     expect(within(table).getAllByRole("columnheader").map(cell => cell.textContent)).toEqual([
-      "Product", "Bank", "Floor Available", "Reserved", "Total", "Actions", "Difference", "Last Counted"
+      "Product", "Bank", "Floor Available", "Reserved", "Total", "Counted Quantity", "Difference", "Last Counted"
     ]);
     const counted = within(table).getByRole("row", { name: /Golden Flower/ });
     const uncounted = within(table).getByRole("row", { name: /Uncounted Flower/ });

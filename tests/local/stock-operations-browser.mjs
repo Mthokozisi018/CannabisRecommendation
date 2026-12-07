@@ -72,7 +72,7 @@ await new Promise(resolveListen => server.listen(3037, "127.0.0.1", resolveListe
 const browser = await chromium.launch({ headless: true });
 const results = [];
 try {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1180, 1024, 820, 768, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
     const errors = []; page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://127.0.0.1:3037/");
@@ -83,6 +83,13 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     if (width === 1440) await page.screenshot({ path: resolve(root, "docs/stock-taking-difference-1440.png"), fullPage: true });
     await page.getByRole("button", { name: "Bank & Floor" }).click();
+    if (width >= 768) {
+      const cards = await page.locator('[aria-label="Bank and Floor inventory"] > div.grid > div').all();
+      assert.equal(cards.length, 4);
+      const boxes = await Promise.all(cards.map(card => card.boundingBox()));
+      assert.ok(boxes.every(box => Math.abs(box.y - boxes[0].y) < 2), `Bank and Floor KPIs wrapped at ${width}px`);
+      assert.ok(boxes.every(box => Math.abs(box.width - boxes[0].width) < 2), `Bank and Floor KPI widths differ at ${width}px`);
+    }
     const empty = page.getByRole("row", { name: /Empty Flower/ });
     await expect(empty.getByRole("button", { name: /Bank.*Floor/ })).toBeDisabled();
     await expect(empty.getByRole("button", { name: /Floor.*Bank/ })).toBeDisabled();

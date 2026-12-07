@@ -7,8 +7,6 @@ import type { StockLocation } from "@/lib/manager/stock-locations";
 import { countManagerStockAction } from "@/app/dashboard/manager/inventory/stock-actions";
 import { StockOperationHeader, operationActionClass, operationFieldClass, operationPanelClass } from "./StockOperationHeader";
 
-const reasons = ["Routine stock taking", "Daily stock verification", "Weekly stock verification", "Monthly stock verification", "Damaged stock", "Missing stock", "Incorrect inventory quantity", "Suspected theft", "Administrative correction", "Other"];
-
 export function StockCountReviewDialog({ product, stock, location, count, onBack, onComplete }: {
   product: ManagerInventoryProduct;
   stock: StockLocation;
@@ -18,10 +16,8 @@ export function StockCountReviewDialog({ product, stock, location, count, onBack
   onComplete: (message: string) => void;
 }) {
   const router = useRouter();
-  const [reasonChoice, setReasonChoice] = useState("");
-  const [customReason, setCustomReason] = useState("");
-  const [discrepancyReason, setDiscrepancyReason] = useState("");
-  const [notes, setNotes] = useState("");
+  const [reason, setReason] = useState("");
+  const [noReasonProvided, setNoReasonProvided] = useState(false);
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
   const submitting = useRef(false);
@@ -29,10 +25,8 @@ export function StockCountReviewDialog({ product, stock, location, count, onBack
   const expected = location === "bank" ? stock.bank : stock.floor + stock.reserved;
   const difference = count - expected;
   const unit = product.category === "Flower" && product.package_size_grams == null ? "grams" : "units";
-  const reason = difference === 0 && reasonChoice === "" ? "Accurate stock count" : reasonChoice === "Other" ? customReason.trim() : reasonChoice;
   const valid = Number.isInteger(count) && count >= 0 && count <= 1_000_000 &&
-    (difference === 0 || reason.length >= 5 && discrepancyReason.trim().length >= 5) &&
-    (reasonChoice !== "Other" || customReason.trim().length >= 5);
+    (noReasonProvided || reason.trim().length >= 5);
   const status = difference < 0 ? "Stock Loss" : difference > 0 ? "Stock Gain" : "Accurate Count";
   const statusTone = difference < 0 ? "border-red-300/40 bg-red-800/30 text-red-100" : difference > 0 ? "border-amber-300/40 bg-amber-800/30 text-amber-100" : "border-lime-300/40 bg-emerald-700/40 text-lime-100";
 
@@ -41,7 +35,7 @@ export function StockCountReviewDialog({ product, stock, location, count, onBack
     submitting.current = true;
     start(async () => {
       try {
-        const result = await countManagerStockAction({ productId: product.id, location, count, expected, reason, discrepancyReason: difference === 0 ? "" : discrepancyReason.trim(), notes, requestId: requestId.current });
+        const result = await countManagerStockAction({ productId: product.id, location, count, expected, reason: reason.trim(), noReasonProvided, requestId: requestId.current });
         if (result.ok) { router.refresh(); onComplete(result.message); }
         else { setMessage(result.message); submitting.current = false; }
       } catch { setMessage("Stock count could not be saved. Please try again."); submitting.current = false; }
@@ -58,11 +52,8 @@ export function StockCountReviewDialog({ product, stock, location, count, onBack
       </div>
       {location === "floor" && <p className="mt-2 text-xs text-emerald-100/70">Floor count includes {stock.reserved} reserved {unit} still physically present.</p>}
       <div className="mt-5 grid gap-3">
-        {difference === 0 && <p className="rounded-xl border border-lime-300/30 bg-emerald-700/30 p-3 text-sm font-semibold text-lime-100">No Reason Required — Stock Count Accurate</p>}
-        <label className="grid gap-1.5 text-xs font-semibold text-emerald-100/80">Stock-taking reason {difference === 0 ? "(optional)" : "(required)"}<select className={operationFieldClass} value={reasonChoice} onChange={event => setReasonChoice(event.target.value)}><option value="">{difference === 0 ? "No Reason Required — Stock Count Accurate" : "Select a reason"}</option>{reasons.map(item => <option key={item}>{item}</option>)}</select></label>
-        {reasonChoice === "Other" && <label className="grid gap-1.5 text-xs font-semibold text-emerald-100/80">Custom reason<input className={operationFieldClass} maxLength={500} value={customReason} onChange={event => setCustomReason(event.target.value)} /></label>}
-        {difference !== 0 && <label className="grid gap-1.5 text-xs font-semibold text-emerald-100/80">Explain the discrepancy<textarea className={operationFieldClass} maxLength={1000} value={discrepancyReason} onChange={event => setDiscrepancyReason(event.target.value)} /></label>}
-        <label className="grid gap-1.5 text-xs font-semibold text-emerald-100/80">Additional notes (optional)<textarea className={operationFieldClass} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
+        <label className="grid gap-1.5 text-xs font-semibold text-emerald-100/80">Reason<textarea className={`${operationFieldClass} min-h-[150px] resize-y`} maxLength={500} value={reason} disabled={noReasonProvided} onChange={event => setReason(event.target.value)} placeholder="Enter the reason for the stock discrepancy..." /></label>
+        <label className="flex items-center gap-2 text-sm font-semibold text-emerald-100/85"><input type="checkbox" checked={noReasonProvided} onChange={event => { setNoReasonProvided(event.target.checked); if (event.target.checked) setReason(""); }} className="size-4 accent-emerald-500" />No reason provided</label>
       </div>
       {!Number.isInteger(count) && <p role="alert" className="mt-3 rounded-lg border border-amber-300/35 bg-amber-900/25 p-3 text-sm text-amber-100">Fractional gram counts cannot yet be saved. The stock lot ledger and history currently store whole quantities; a database migration is required before fractional adjustments are safe.</p>}
       {message && <p role="alert" className="mt-3 rounded-lg border border-amber-300/35 bg-amber-900/25 p-3 text-sm text-amber-100">{message}</p>}

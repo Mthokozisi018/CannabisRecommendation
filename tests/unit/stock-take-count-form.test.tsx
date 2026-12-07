@@ -17,8 +17,9 @@ it("records an accurate count without a reason", async () => {
   mocks.count.mockResolvedValue({ ok: true, message: "Physical count saved." });
   render(<StockCountReviewDialog product={product} stock={stock} location="bank" count={5} onBack={vi.fn()} onComplete={complete} />);
   expect(screen.getByText("Accurate Count")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "No reason provided" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm Stock Count" }));
-  await waitFor(() => expect(mocks.count).toHaveBeenCalledWith(expect.objectContaining({ count: 5, expected: 5, reason: "Accurate stock count", discrepancyReason: "" })));
+  await waitFor(() => expect(mocks.count).toHaveBeenCalledWith(expect.objectContaining({ count: 5, expected: 5, reason: "", noReasonProvided: true })));
   expect(complete).toHaveBeenCalledOnce();
   expect(mocks.refresh).toHaveBeenCalledOnce();
 });
@@ -29,10 +30,9 @@ it("includes reserved floor stock and requires a discrepancy reason", async () =
   expect(screen.getByText("Stock Loss")).toBeTruthy();
   const confirm = screen.getByRole("button", { name: "Confirm Stock Count" }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText("Stock-taking reason (required)"), { target: { value: "Missing stock" } });
-  fireEvent.change(screen.getByLabelText("Explain the discrepancy"), { target: { value: "One unit missing" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Reason" }), { target: { value: "One unit missing" } });
   fireEvent.click(confirm);
-  await waitFor(() => expect(mocks.count).toHaveBeenCalledWith(expect.objectContaining({ count: 2, expected: 3, reason: "Missing stock", requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) })));
+  await waitFor(() => expect(mocks.count).toHaveBeenCalledWith(expect.objectContaining({ count: 2, expected: 3, reason: "One unit missing", noReasonProvided: false, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) })));
   expect(await screen.findByText("Stock changed; review the count again")).toBeTruthy();
 });
 
@@ -47,6 +47,7 @@ it("submits only once when confirmation is clicked repeatedly", async () => {
   mocks.count.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   render(<StockCountReviewDialog product={product} stock={stock} location="bank" count={5} onBack={vi.fn()} onComplete={vi.fn()} />);
   const confirm = screen.getByRole("button", { name: "Confirm Stock Count" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "No reason provided" }));
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await waitFor(() => expect(mocks.count).toHaveBeenCalledOnce());

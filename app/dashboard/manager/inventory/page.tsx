@@ -2,15 +2,17 @@ import { ManagerInventoryBrowser } from "@/components/manager/ManagerInventoryBr
 import { listManagerProducts } from "@/lib/manager/data";
 import { listManagerStockLocations } from "@/lib/manager/stock-locations";
 import { listLatestManagerStockCounts } from "@/lib/manager/latest-stock-counts";
+import { listManagerPackagingConfigurations } from "@/lib/manager/packaging-configurations";
 import { requireCompletedManagerDashboardSession } from "@/lib/manager/onboarding";
 
 export const dynamic = "force-dynamic";
 
 export default async function ManagerInventoryPage() {
-  const [session, products, locations] = await Promise.all([
+  const [session, products, locations, packagingConfigurations] = await Promise.all([
     requireCompletedManagerDashboardSession(),
     listManagerProducts(),
-    listManagerStockLocations()
+    listManagerStockLocations(),
+    listManagerPackagingConfigurations()
   ]);
 
   const stockFeaturesEnabled = locations !== null;
@@ -19,6 +21,6 @@ export default async function ManagerInventoryPage() {
     total: product.inventory_stock?.current_quantity ?? 0
   }]));
   const latestCounts = stockFeaturesEnabled ? await listLatestManagerStockCounts(products.map(product => product.id)) : {};
-  return <ManagerInventoryBrowser products={products} locations={displayLocations} latestCounts={latestCounts} stockFeaturesEnabled={stockFeaturesEnabled}
+  return <ManagerInventoryBrowser products={products} locations={displayLocations} latestCounts={latestCounts} packagingConfigurations={packagingConfigurations} stockFeaturesEnabled={stockFeaturesEnabled}
     backHref="/dashboard/manager" storeName={session.storeName} />;
 }

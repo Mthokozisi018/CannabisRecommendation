@@ -17,8 +17,9 @@ await build({stdin:{contents:entry,resolveDir:root,loader:'tsx'},bundle:true,wri
  b.onLoad({filter:/.*/,namespace:'test'},args=>({contents:args.path==='money'?`export function Money({value}){return new Intl.NumberFormat("en-ZA",{style:"currency",currency:"ZAR"}).format(Number(value))}`:`export async function registerReceptionistCustomerAction(input){return fetch('/register',{method:'POST',body:JSON.stringify(input)}).then(r=>r.json())}`,loader:'js'}));
 }}]});
 const posEntry = `import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{ReceptionistPOS}from'./components/receptionist/pos/ReceptionistPOS';
-const product={id:'00000000-0000-4000-8000-000000000031',name:'Local Accessory',categoryName:'Accessories',categorySlug:'accessories',subcategory:'Grinders',cultivationType:null,description:'Local fixture',imageUrl:null,imagePath:null,sizeLabel:null,strainType:null,sellingPrice:750,productStatus:'active',isActive:true,isNew:false,quantityAvailable:100,lowStockThreshold:5};
-function Test(){const[s,setS]=useState(null);return <><ReceptionistPOS products={[product]} categories={[{name:'Accessories',slug:'accessories',count:1}]} profileLabel="Local Test" checkoutAction={async(input)=>{setS(input);return{ok:true,message:'Sale completed',saleId:'local-sale'}}}/><output data-testid="sale">{JSON.stringify(s)}</output></>};createRoot(document.getElementById('root')).render(<Test/>);`;
+const product={id:'00000000-0000-4000-8000-000000000031',name:'Local Accessory',barcode:'06001234567890',categoryName:'Accessories',categorySlug:'accessories',subcategory:'Grinders',cultivationType:null,description:'Local fixture',imageUrl:null,imagePath:null,sizeLabel:null,strainType:null,sellingPrice:750,productStatus:'active',isActive:true,isNew:false,quantityAvailable:3,lowStockThreshold:1};
+const flower={...product,id:'00000000-0000-4000-8000-000000000032',name:'Local Flower',barcode:'6001234567891',categoryName:'Flower',categorySlug:'flower',subcategory:'Indica',cultivationType:'Indoor',sellingPrice:50,quantityAvailable:4};
+function Test(){const[s,setS]=useState(null);return <><ReceptionistPOS products={[product,flower]} categories={[{name:'Accessories',slug:'accessories',count:1},{name:'Flower',slug:'flower',count:1}]} profileLabel="Local Test" checkoutAction={async(input)=>{setS(input);return{ok:true,message:'Sale completed',saleId:'local-sale'}}}/><output data-testid="sale">{JSON.stringify(s)}</output></>};createRoot(document.getElementById('root')).render(<Test/>);`;
 await build({stdin:{contents:posEntry,resolveDir:root,loader:'tsx'},bundle:true,outfile:`${out}/pos.js`,jsx:'automatic',plugins:[{name:'local-boundaries',setup(b){
  b.onResolve({filter:/^next\/link$/},()=>({path:'link',namespace:'test'}));
  b.onResolve({filter:/^@\/(app\/dashboard\/receptionist\/(actions|transactions)|components\/GreenChoiceDashboard|components\/account\/DashboardAccountMenu)$/},args=>({path:args.path,namespace:'test'}));
@@ -85,6 +86,8 @@ try{
   const pos=await browser.newPage({viewport});const posErrors=[];pos.on('pageerror',e=>posErrors.push(e.message));
   await pos.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:3017')?route.continue():route.abort());
   await pos.goto('http://127.0.0.1:3017/pos');
+  const previousButton=pos.getByRole('button',{name:'Previous Transactions'});
+  assert.ok(await previousButton.evaluate(button=>{const bounds=button.getBoundingClientRect();return [...button.querySelectorAll('span')].every(span=>{const text=span.getBoundingClientRect();return text.left>=bounds.left+1&&text.right<=bounds.right-1;})}));
   await pos.getByRole('button',{name:'Accessories',exact:true}).click();
   await pos.getByRole('button',{name:/Grinders/}).click();
   await pos.getByRole('button',{name:'Add to cart',exact:true}).waitFor();
@@ -114,6 +117,42 @@ try{
     assert.equal(await pos.getByRole('button',{name:'Checkout',exact:true}).isEnabled(),false);
   }
   assert.deepEqual(posErrors,[]);results.push({viewport,checks:'Full POS: add product -> clear items keeps modal open -> search/select customer -> Cash/Card/Split payload -> saved-sale details opens -> closes and cart clears'});await pos.close();
+ }
+ for(const width of [624,768,820,1024,1180]){
+  const pos=await browser.newPage({viewport:{width,height:900}});const errors=[];pos.on('pageerror',error=>errors.push(error.message));
+  await pos.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:3017')?route.continue():route.abort());
+  await pos.goto('http://127.0.0.1:3017/pos');
+  const previousButton=pos.getByRole('button',{name:'Previous Transactions'});
+  assert.ok(await previousButton.evaluate(button=>{const bounds=button.getBoundingClientRect();return [...button.querySelectorAll('span')].every(span=>{const text=span.getBoundingClientRect();return text.left>=bounds.left+1&&text.right<=bounds.right-1;})}));
+  assert.equal(await pos.getByRole('searchbox',{name:'Search products across all categories'}).count(),1);
+  assert.equal(await pos.getByText('Product barcode',{exact:true}).count(),0);
+  assert.equal(await pos.getByRole('button',{name:'Find',exact:true}).count(),0);
+  assert.equal(await pos.getByRole('button',{name:'Scan successive items'}).count(),0);
+  const scan=async(code,suffix=true)=>pos.evaluate(({code,suffix})=>{for(const key of code)window.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));if(suffix)window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));},{code,suffix});
+  for(let count=1;count<=3;count++){await scan('06001234567890');await pos.getByRole('button',{name:`Checkout (${count})`}).waitFor();}
+  await scan('06001234567890');await pos.getByText('Not enough Floor Stock available for this product.').waitFor();
+  await scan('6001234567891');await pos.getByRole('button',{name:'Checkout (4)'}).waitFor();
+  await scan('9999999999999');await pos.getByText('Product not found. This barcode is not registered in your store.').waitFor();
+  const search=pos.getByRole('searchbox',{name:'Search products across all categories'});await search.fill('Local Flower');
+  await pos.getByText('Local Flower',{exact:true}).first().waitFor();
+  await search.pressSequentially('6001234567891',{delay:3});assert.equal(await pos.getByRole('button',{name:'Checkout (4)'}).count(),1);
+  await pos.getByRole('button',{name:'Register Customer',exact:true}).click();await pos.getByRole('dialog').waitFor();await scan('6001234567891');
+  assert.equal(await pos.getByRole('button',{name:'Checkout (4)'}).count(),1);
+  await pos.getByRole('button',{name:'Close Registration'}).click();
+  const layout=await pos.evaluate(()=>{const buttons=[...document.querySelectorAll('[aria-label="Customer registration"] > button')].map(button=>{const r=button.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,height:r.height}});const panel=document.querySelector('#current-sale').getBoundingClientRect();return{buttons,panel:{left:panel.left,right:panel.right,top:panel.top},overflow:document.documentElement.scrollWidth>innerWidth}});
+  assert.equal(layout.buttons.length,3);assert.ok(layout.buttons.every(button=>button.left>=layout.panel.left-1&&button.right<=layout.panel.right+1));
+  assert.ok(layout.buttons.every(button=>Math.abs(button.top-layout.buttons[0].top)<1&&Math.abs(button.height-layout.buttons[0].height)<1));
+  assert.ok(layout.buttons[0].top<layout.panel.top);assert.equal(layout.overflow,false);
+  await pos.screenshot({path:`${out}/pos-ipad-${width}.png`,fullPage:true});assert.deepEqual(errors,[]);
+  if(width===768){
+   await pos.evaluate(()=>localStorage.setItem('greenchoice:pos-scanner-prefix','F9'));await pos.reload();
+   await pos.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'F9',bubbles:true,cancelable:true})));await scan('06001234567890',false);
+   await pos.getByRole('button',{name:'Checkout (1)'}).waitFor();
+   await pos.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
+   assert.equal(await pos.getByRole('button',{name:'Checkout (1)'}).count(),1);
+  }
+  results.push({width,checks:'single search; repeated, alternate, unknown, and out-of-stock HID scans; search and modal isolation; three aligned action buttons within checkout; no overflow'});
+  await pos.close();
  }
  writeFileSync(`${out}/browser-results.json`,JSON.stringify(results,null,2));console.log(JSON.stringify(results,null,2));
 }finally{await browser.close();server.close();}

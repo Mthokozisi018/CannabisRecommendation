@@ -20,6 +20,9 @@ import { StockTransferDialog } from "@/components/manager/StockTransferDialog";
 import { StockMovementHistoryDialog } from "@/components/manager/StockMovementHistoryDialog";
 import { InventoryProductActions } from "@/components/manager/InventoryProductActions";
 import { PackageProductDialog } from "@/components/manager/PackageProductDialog";
+import { BarcodeScanInput } from "@/components/BarcodeScanInput";
+import { BarcodeManagement } from "@/components/manager/BarcodeManagement";
+import { findBarcodeProduct, UNKNOWN_BARCODE_MESSAGE } from "@/lib/barcodes";
 import type { StockLocation } from "@/lib/manager/stock-locations";
 import type { LatestStockCount } from "@/lib/manager/latest-stock-counts";
 
@@ -27,7 +30,7 @@ type BrowserProduct = ReceptionistProduct & {
   managerProduct: ManagerInventoryProduct;
 };
 
-type InventoryView = "manage" | "low-stock" | "stock-taking" | "bank-floor";
+type InventoryView = "manage" | "barcodes" | "low-stock" | "stock-taking" | "bank-floor";
 type DisplayMode = "block" | "list";
 type StockDialogSelection = { productId: string; mode: "transfer" | "history"; location: "bank" | "floor" };
 const inventoryDisplayModeKey = "greenchoice.manager.inventory.displayMode";
@@ -81,6 +84,8 @@ function toBrowserProduct(product: ManagerInventoryProduct): BrowserProduct {
     imageUrl: product.image_url,
     imagePath: product.image_path,
     sizeLabel: product.package_size_grams ? `${product.package_size_grams}g` : null,
+    barcode: product.barcode ?? null,
+    barcodeActive: product.barcode_active !== false,
     strainType: product.subcategory,
     sellingPrice: Number(product.price ?? 0),
     productStatus: product.product_status || "inactive",
@@ -235,10 +240,11 @@ const categoryBadgeTones: Record<string, string> = {
   "Disposable Vapes": "border-teal-300/35 bg-teal-800/45 text-teal-100"
 };
 
-function ManageInventoryListTable({ products, locations, onManage }: {
+function ManageInventoryListTable({ products, locations, onManage, highlightedProductId }: {
   products: BrowserProduct[];
   locations: Record<string, StockLocation>;
   onManage: (id: string) => void;
+  highlightedProductId?: string | null;
 }) {
   const cell = "border-b border-r border-emerald-200/10 px-3 py-2 align-middle last:border-r-0";
   return <div className="max-h-[70vh] w-full overflow-auto rounded-2xl border border-emerald-300/35 bg-[#071b12]/80 shadow-[0_12px_32px_rgba(0,0,0,0.3)] backdrop-blur-lg">
@@ -246,7 +252,7 @@ function ManageInventoryListTable({ products, locations, onManage }: {
       <colgroup>{["w-[32%]", "w-[11%]", "w-[11%]", "w-[7%]", "w-[9%]", "w-[8%]", "w-[10%]", "w-[12%]"].map((width, index) => <col key={index} className={width} />)}</colgroup>
       <thead className="sticky top-0 z-10 bg-[linear-gradient(180deg,#0d492e,#06291b)] text-emerald-50 shadow-[0_3px_12px_rgba(0,0,0,0.22)]">
         <tr>{["Product", "Category", "Packaging", "Bank", "Floor", "Total", "Price", "Actions"].map(label =>
-          <th key={label} scope="col" className={`border-b-2 border-r border-emerald-300/25 border-b-emerald-400/60 px-3 py-3.5 text-xs font-extrabold uppercase tracking-[0.06em] last:border-r-0 ${["Bank", "Floor", "Total", "Price"].includes(label) ? "text-right" : "text-left"}`}>{label}</th>)}</tr>
+          <th key={label} scope="col" className={`border-b-2 border-r border-emerald-300/25 border-b-emerald-400/60 px-3 py-3.5 text-xs font-extrabold uppercase tracking-[0.06em] last:border-r-0 ${["Bank", "Floor"].includes(label) ? "text-center" : ["Total", "Price"].includes(label) ? "text-right" : "text-left"}`}>{label}</th>)}</tr>
       </thead>
       <tbody>{products.map(product => {
         const stock = locations[product.id] ?? { bank: 0, floor: 0, reserved: 0, total: 0 };
@@ -256,12 +262,12 @@ function ManageInventoryListTable({ products, locations, onManage }: {
           ? packagingStickerLabel(product.categoryName, product.managerProduct.package_size_grams)
           : product.categoryName === "Flower" ? "Loose grams" : null;
         const categoryLabel = ["Vape Cartridges", "Disposable Vapes"].includes(product.categoryName) ? "Vape" : product.categoryName;
-        return <tr key={product.id} className="odd:bg-[#0a1d13]/90 even:bg-[#10271a]/90 transition-colors duration-150 hover:bg-[#17402a]/95">
+        return <tr key={product.id} id={`inventory-product-${product.id}`} className={`odd:bg-[#0a1d13]/90 even:bg-[#10271a]/90 transition-colors duration-150 hover:bg-[#17402a]/95 ${highlightedProductId === product.id ? "outline outline-2 outline-lime-300" : ""}`}>
           <td className={cell}><InventoryListProductCell product={product} premium /></td>
           <td className={cell}><span className={`inline-flex max-w-full rounded-full border px-2.5 py-1 text-xs font-semibold ${categoryBadgeTones[product.categoryName] ?? "border-slate-300/25 bg-slate-700/40 text-slate-100"}`}>{categoryLabel}</span></td>
           <td className={cell}>{packaging ? <span className="inline-flex max-w-full rounded-full border border-lime-300/40 bg-[linear-gradient(135deg,rgba(109,155,41,0.38),rgba(32,79,29,0.62))] px-2.5 py-1 text-xs font-bold text-lime-100">{packaging}</span> : <span className="text-white/45">—</span>}</td>
-          <td className={`${cell} text-right tabular-nums`}><span className={`inline-block min-w-8 rounded-md border px-2 py-1 font-semibold ${stock.bank ? "border-emerald-300/20 bg-emerald-300/10 text-emerald-50" : "border-white/10 bg-white/5 text-white/50"}`}>{stock.bank}</span></td>
-          <td className={`${cell} text-right tabular-nums`}><span className={`font-semibold ${stock.floor ? "text-white" : "text-white/50"}`}>{stock.floor}</span>{stock.reserved > 0 && <span className="mt-1 block whitespace-nowrap rounded-full border border-amber-300/30 bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-200">{stock.reserved} reserved</span>}</td>
+          <td className={`${cell} text-center tabular-nums`}><span className={`inline-flex size-10 items-center justify-center rounded-lg border text-sm font-extrabold ${stock.bank ? "border-red-400/45 bg-red-600/65 text-white" : "border-white/10 bg-white/5 text-white/50"}`}>{stock.bank}</span></td>
+          <td className={`${cell} text-center tabular-nums`}><span className={`inline-flex size-10 items-center justify-center rounded-lg border text-sm font-extrabold ${stock.floor ? "border-emerald-400/45 bg-emerald-600/65 text-white" : "border-white/10 bg-white/5 text-white/50"}`}>{stock.floor}</span></td>
           <td className={`${cell} text-right tabular-nums`}><strong className={`block text-base font-extrabold ${totalTone}`}>{stock.total}</strong><span className={`block text-[10px] font-semibold leading-tight ${totalTone}`}>{totalStatus}</span></td>
           <td className={`${cell} whitespace-nowrap text-right font-semibold tabular-nums text-lime-200`}><Money value={product.sellingPrice} /></td>
           <td className={`${cell} min-w-[150px] px-2 text-center`}><button type="button" onClick={() => onManage(product.id)} className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-300/55 bg-emerald-600 px-2 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-200"><Settings2 size={15} aria-hidden="true" />Manage Product</button></td>
@@ -271,13 +277,14 @@ function ManageInventoryListTable({ products, locations, onManage }: {
   </div>;
 }
 
-function StockSection({ view, products, locations, latestCounts, onOpen, onCountSaved }: {
+function StockSection({ view, products, locations, latestCounts, onOpen, onCountSaved, highlightedProductId }: {
   view: "stock-taking" | "bank-floor";
   products: BrowserProduct[];
   locations: Record<string, StockLocation>;
   latestCounts: Record<string, LatestStockCount>;
   onOpen: (selection: StockDialogSelection) => void;
   onCountSaved: (message: string) => void;
+  highlightedProductId?: string | null;
 }) {
   const isCount = view === "stock-taking";
   const [tally, setTally] = useState<{ productId: string; location: "bank" | "floor"; value: string } | null>(null);
@@ -321,35 +328,35 @@ function StockSection({ view, products, locations, latestCounts, onOpen, onCount
       <p className="mt-1 text-sm text-white/65">{isCount
         ? "Count physical stock in Bank or Floor. Review shortages and overages before saving an adjustment. Floor counts include stock reserved for online orders."
         : "Review stored and display stock, transfer available quantities, and inspect movement history for each product."}</p>
-      {!isCount && <div className="mt-4 grid gap-3 sm:grid-cols-4">
+      {!isCount && <div className="mt-4 grid gap-3 sm:grid-cols-4 md:gap-2 min-[1200px]:gap-3">
         {([ ["Bank", totals.bank], ["Floor available", totals.floor], ["Reserved", totals.reserved], ["Combined total", totals.total] ] as const).map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-emerald-300/25 bg-[#0b1a11]/90 p-3">
+          <div key={label} className="min-w-0 rounded-xl border border-emerald-300/25 bg-[#0b1a11]/90 p-3 md:p-2.5 min-[1200px]:p-3">
             <p className="text-xs font-semibold text-white/60">{label}</p>
-            <p className="mt-1 text-xl font-extrabold text-lime-200 tabular-nums">{value}</p>
+            <p className="mt-1 break-words text-xl font-extrabold text-lime-200 tabular-nums md:text-lg min-[1200px]:text-xl">{value}</p>
           </div>
         ))}
       </div>}
       <div className={isCount ? "mt-4 w-full overflow-x-auto rounded-2xl border border-emerald-300/35 bg-[#071b12]/95 shadow-[0_14px_36px_rgba(0,0,0,0.3)] backdrop-blur-lg" : "mt-4 overflow-x-auto rounded-xl border border-white/20 bg-[#071b12]/90 shadow-[0_14px_36px_rgba(0,0,0,0.3)] backdrop-blur-lg"}>
-        <table aria-label={isCount ? "Stock taking inventory" : undefined} className={isCount ? "w-full min-w-[1280px] table-fixed border-separate border-spacing-0 text-left text-sm text-white/90" : "w-full min-w-[1100px] text-left text-sm"}>
-          {isCount && <colgroup>{["w-[21%]", "w-[7%]", "w-[10%]", "w-[8%]", "w-[7%]", "w-[26%]", "w-[9%]", "w-[12%]"].map((width, index) => <col key={index} className={width} />)}</colgroup>}
-          <thead className={isCount ? "bg-[linear-gradient(180deg,#0d492e,#06291b)] text-emerald-50" : "bg-emerald-950/80"}><tr>{(isCount ? ["Product", "Bank", "Floor Available", "Reserved", "Total", "Actions", "Difference", "Last Counted"] : ["Product", "Bank", "Floor available", "Reserved", "Total", "Actions"]).map(label => <th key={label} scope="col" className={isCount ? "border-b-2 border-r border-emerald-300/25 border-b-emerald-400/60 px-3 py-3.5 text-xs font-extrabold uppercase tracking-[0.04em] last:border-r-0" : "p-3"}>{label}</th>)}</tr></thead>
-          <tbody>{products.map(product => {
+        <table aria-label={isCount ? "Stock taking inventory" : undefined} className={isCount ? "block w-full text-left text-sm text-white/90 xl:table xl:table-fixed xl:border-separate xl:border-spacing-0" : "w-full min-w-[1100px] text-left text-sm"}>
+          {isCount && <colgroup className="hidden xl:table-column-group">{["w-[20%]", "w-[7%]", "w-[10%]", "w-[8%]", "w-[7%]", "w-[27%]", "w-[9%]", "w-[12%]"].map((width, index) => <col key={index} className={width} />)}</colgroup>}
+          <thead className={isCount ? "hidden bg-[linear-gradient(180deg,#0d492e,#06291b)] text-emerald-50 xl:table-header-group" : "bg-emerald-950/80"}><tr>{(isCount ? ["Product", "Bank", "Floor Available", "Reserved", "Total", "Counted Quantity", "Difference", "Last Counted"] : ["Product", "Bank", "Floor available", "Reserved", "Total", "Actions"]).map(label => <th key={label} scope="col" className={isCount ? "border-b-2 border-r border-emerald-300/25 border-b-emerald-400/60 px-3 py-3.5 text-xs font-extrabold uppercase tracking-[0.04em] last:border-r-0" : "p-3"}>{label}</th>)}</tr></thead>
+          <tbody className={isCount ? "grid gap-3 p-3 xl:table-row-group xl:p-0" : undefined}>{products.map(product => {
             const stock = locations[product.id] ?? { bank: 0, floor: 0, reserved: 0, total: 0 };
-            const cell = isCount ? "border-b border-r border-emerald-200/10 px-3 py-3 align-middle last:border-r-0" : "p-3";
+            const cell = isCount ? "min-w-0 p-1 align-middle xl:border-b xl:border-r xl:border-emerald-200/10 xl:px-3 xl:py-3 xl:last:border-r-0" : "p-3";
             const lastCount = latestCounts[product.id];
             const activeCount = isCount && tally?.productId === product.id;
             const expected = tally?.location === "bank" ? stock.bank : stock.floor + stock.reserved;
             const difference = activeCount && tally.value.trim() !== "" ? Number((Number(tally.value) - expected).toFixed(2)) : null;
-            return <tr key={product.id} className={isCount ? "odd:bg-[#0a1d13] even:bg-[#10291b] transition-colors hover:bg-[#17432d]" : "border-t border-white/15 odd:bg-[#0b2218]/95 even:bg-[#123222]/95 transition-colors hover:bg-[#1a4930]"}>
-              <td className={cell}><InventoryListProductCell product={product} premium={isCount} /></td>
-              <td className={`${cell} tabular-nums`}>{isCount ? <span className={`inline-flex min-w-8 justify-center rounded-md border px-2 py-1 font-semibold ${stock.bank ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-50" : "border-white/10 bg-white/5 text-white/50"}`}>{stock.bank}</span> : stock.bank}</td>
-              <td className={`${cell} tabular-nums ${isCount && !stock.floor ? "text-white/50" : ""}`}>{stock.floor}</td>
-              <td className={`${cell} tabular-nums`}>{isCount && stock.reserved ? <span className="inline-flex rounded-md border border-amber-300/30 bg-amber-500/15 px-2 py-1 font-semibold text-amber-200">{stock.reserved}</span> : <span className={isCount ? "text-white/50" : ""}>{stock.reserved}</span>}</td>
-              <td className={`${cell} font-bold tabular-nums ${isCount ? stock.total ? "text-base text-lime-200" : "text-base text-white/50" : ""}`}>{stock.total}</td>
-              <td className={cell}><div className="flex flex-wrap items-center gap-2">{isCount ? <>
+            return <tr key={product.id} id={`inventory-product-${product.id}`} className={`${isCount ? "grid grid-cols-4 gap-2 rounded-xl border border-emerald-300/25 p-3 transition-colors odd:bg-[#0a1d13] even:bg-[#10291b] hover:bg-[#17432d] xl:table-row xl:rounded-none xl:border-0 xl:p-0" : "border-t border-white/15 odd:bg-[#0b2218]/95 even:bg-[#123222]/95 transition-colors hover:bg-[#1a4930]"} ${highlightedProductId === product.id ? "outline outline-2 outline-lime-300" : ""}`}>
+              <td className={`${cell} ${isCount ? "col-span-4 xl:table-cell" : ""}`}><InventoryListProductCell product={product} premium={isCount} /></td>
+              <td className={`${cell} tabular-nums`}>{isCount && <span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Bank</span>}{isCount ? <span className={`inline-flex min-w-8 justify-center rounded-md border px-2 py-1 font-semibold ${stock.bank ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-50" : "border-white/10 bg-white/5 text-white/50"}`}>{stock.bank}</span> : stock.bank}</td>
+              <td className={`${cell} tabular-nums ${isCount && !stock.floor ? "text-white/50" : ""}`}>{isCount && <span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Floor</span>}{stock.floor}</td>
+              <td className={`${cell} tabular-nums`}>{isCount && <span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Reserved</span>}{isCount && stock.reserved ? <span className="inline-flex rounded-md border border-amber-300/30 bg-amber-500/15 px-2 py-1 font-semibold text-amber-200">{stock.reserved}</span> : <span className={isCount ? "text-white/50" : ""}>{stock.reserved}</span>}</td>
+              <td className={`${cell} font-bold tabular-nums ${isCount ? stock.total ? "text-base text-lime-200" : "text-base text-white/50" : ""}`}>{isCount && <span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Total</span>}{stock.total}</td>
+              <td className={`${cell} ${isCount ? "col-span-3 xl:table-cell" : ""} ${activeCount ? "text-right" : ""}`}>{isCount && <span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Counted Quantity</span>}<div className={`flex flex-wrap items-center gap-2 ${activeCount ? "justify-end" : ""}`}>{isCount ? <>
                 {(["bank", "floor"] as const).filter(location => tally?.productId !== product.id || tally.location === location).map(location => tally?.productId === product.id && tally.location === location ? <div key={location} className="flex flex-col items-center gap-1 rounded-xl border border-emerald-300/45 bg-[#103a27] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md animate-in fade-in duration-200" aria-label={`${location === "bank" ? "Bank" : "Floor"} tally for ${product.name}`}>
                   <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${location === "bank" ? "bg-emerald-500/20 text-emerald-200" : "bg-teal-500/20 text-teal-200"}`}>{location === "bank" ? <Warehouse size={12} aria-hidden="true" /> : <PackageSearch size={12} aria-hidden="true" />}Counting {location === "bank" ? "Bank" : "Floor"}</span>
-                  <div className="flex items-center gap-1"><button type="button" aria-label={`Decrease ${location} count for ${product.name}`} onClick={() => adjustTally(-1)} className="grid size-8 place-items-center rounded-lg bg-[#1b5035] text-lg font-bold hover:bg-emerald-600">−</button>
+                  <div className="flex items-center gap-1"><button type="button" aria-label={`Decrease ${location} count for ${product.name}`} onClick={() => adjustTally(-1)} className="grid size-8 place-items-center rounded-lg border border-red-400/60 bg-red-600 text-lg font-bold text-white transition-colors hover:bg-red-500 active:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-200">−</button>
                   <input aria-label={`${location === "bank" ? "Bank" : "Floor"} physical count for ${product.name}`} inputMode="decimal" type="text" value={tally.value} onChange={event => changeTally(event.target.value)} className="h-8 w-14 rounded-lg border border-emerald-300/30 bg-[#092819] text-center text-base font-extrabold tabular-nums text-white outline-none focus:border-lime-300" />
                   <button type="button" aria-label={`Increase ${location} count for ${product.name}`} onClick={() => adjustTally(1)} className="grid size-8 place-items-center rounded-lg bg-[#1b5035] text-lg font-bold hover:bg-emerald-600">+</button>
                   <button type="button" aria-label={`Review ${location} count for ${product.name}`} disabled={!tallyValid} onClick={() => { if (tallyIsLoose && !Number.isInteger(tallyNumber)) { setTallyError("Fractional gram counts need a stock ledger migration before they can be saved."); return; } setReviewing(true); }} className="grid size-8 place-items-center rounded-lg border border-lime-300/50 bg-emerald-600 text-lg font-black text-lime-100 hover:bg-emerald-500 disabled:opacity-40">✓</button>
@@ -362,8 +369,8 @@ function StockSection({ view, products, locations, latestCounts, onOpen, onCount
               </>}
                 {!isCount && <button type="button" onClick={() => open(product.id, "history")} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-400/45 bg-[#991B1B] px-3 py-2 font-bold text-white transition hover:bg-[#b32626]"><History size={14} aria-hidden="true" />Movement History</button>}
               </div></td>
-              {isCount && <td className={`${cell} text-center tabular-nums`} aria-label={`Difference for ${product.name}`}><span className={`inline-flex min-w-10 justify-center rounded-md border px-2 py-1 font-bold ${difference === null ? "border-white/15 bg-white/5 text-slate-400" : difference < 0 ? "border-red-400/35 bg-red-500/15 text-red-200" : difference > 0 ? "border-emerald-300/35 bg-emerald-400/15 text-emerald-200" : "border-white/15 bg-white/5 text-slate-300"}`}>{difference === null ? "—" : difference > 0 ? `+${difference}` : difference}</span></td>}
-              {isCount && <td className={cell}>{lastCount ? <div className="min-w-0"><time className="block font-semibold text-white" dateTime={lastCount.completed_at}>{new Intl.DateTimeFormat("en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Johannesburg" }).format(new Date(lastCount.completed_at))}</time><span className="mt-1 block break-words text-xs text-emerald-100/75">{lastCount.location === "bank" ? "Bank" : "Floor"} · Counted by {lastCount.actor_name_snapshot}</span></div> : <span className="inline-flex rounded-full border border-amber-300/35 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200">Never Counted</span>}</td>}
+              {isCount && <td className={`${cell} text-center tabular-nums xl:table-cell`} aria-label={`Difference for ${product.name}`}><span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Difference</span><span className={`inline-flex min-w-10 justify-center rounded-md border px-2 py-1 font-bold ${difference === null ? "border-white/15 bg-white/5 text-slate-400" : difference < 0 ? "border-red-400/35 bg-red-500/15 text-red-200" : difference > 0 ? "border-amber-300/40 bg-amber-400/15 text-amber-200" : "border-emerald-300/35 bg-emerald-400/15 text-emerald-200"}`}>{difference === null ? "—" : difference > 0 ? `+${difference}` : difference}</span></td>}
+              {isCount && <td className={`${cell} col-span-4 xl:table-cell`}><span className="mb-1 block text-[11px] font-bold uppercase text-emerald-100/65 xl:hidden">Last Counted</span>{lastCount ? <div className="min-w-0"><time className="block font-semibold text-white" dateTime={lastCount.completed_at}>{new Intl.DateTimeFormat("en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Africa/Johannesburg" }).format(new Date(lastCount.completed_at))}</time><span className="mt-1 block break-words text-xs text-emerald-100/75">{lastCount.location === "bank" ? "Bank" : "Floor"} · Counted by {lastCount.actor_name_snapshot}</span></div> : <span className="inline-flex rounded-full border border-amber-300/35 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-200">Never Counted</span>}</td>}
             </tr>;
           })}</tbody>
         </table>
@@ -377,7 +384,7 @@ function StockSection({ view, products, locations, latestCounts, onOpen, onCount
 const allowedProductImageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 const maxProductImageBytes = 6 * 1024 * 1024;
 
-function ManagerInventoryCard({ product, onEdit, onPackage, packageEnabled, visibilityAction, archiveAction, onProductArchived, onVisibilityChanged, popup = false }: {
+function ManagerInventoryCard({ product, onEdit, onPackage, packageEnabled, visibilityAction, archiveAction, onProductArchived, onVisibilityChanged, popup = false, highlighted = false }: {
   product: BrowserProduct;
   onEdit: (id: string) => void;
   onPackage: (id: string) => void;
@@ -387,12 +394,13 @@ function ManagerInventoryCard({ product, onEdit, onPackage, packageEnabled, visi
   onProductArchived: (id: string, message: string) => void;
   onVisibilityChanged: (id: string, visible: boolean, message: string) => void;
   popup?: boolean;
+  highlighted?: boolean;
 }) {
   const preRollCultivationImage = getPreRollCultivationCardImage(product);
   const productImage = preRollCultivationImage ?? getProductImage(product);
   const isVisibleOnPos = product.managerProduct.is_visible_on_pos !== false;
   const flower = isFlowerProduct(product);
-  return <article className={`group flex w-full flex-col rounded-xl border-2 border-white/58 bg-[linear-gradient(145deg,#101714_0%,#07100c_48%,#030806_100%)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${popup ? "h-auto min-h-0" : "h-full min-h-[372px]"}`}>
+  return <article id={popup ? undefined : `inventory-product-${product.id}`} className={`group flex w-full flex-col rounded-xl border-2 border-white/58 bg-[linear-gradient(145deg,#101714_0%,#07100c_48%,#030806_100%)] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${popup ? "h-auto min-h-0" : "h-full min-h-[372px]"} ${highlighted ? "ring-2 ring-lime-300 ring-offset-2 ring-offset-[#07100c]" : ""}`}>
     <button type="button" onClick={() => onEdit(product.id)} className="relative mb-2 grid aspect-[16/9] place-items-center overflow-hidden rounded-lg bg-black/20 text-left" aria-label={`Edit ${product.name}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={productImage} alt={`${product.name} product image`} className={`absolute inset-0 size-full drop-shadow-[0_14px_24px_rgba(0,0,0,0.55)] transition group-hover:scale-105 ${preRollCultivationImage ? "object-cover" : "object-contain p-2"}`} onError={(event) => { const fallback = getProductImage({ category: product.categoryName, subcategory: product.subcategory }); if (event.currentTarget.src !== new URL(fallback, window.location.href).href) event.currentTarget.src = fallback; }} />
@@ -442,7 +450,7 @@ function ManageInventoryProductPopup({ product, stock, packageEnabled, onClose, 
         onProductArchived={onProductArchived} onVisibilityChanged={onVisibilityChanged} />
       <div className="mt-3 rounded-xl border border-emerald-300/25 bg-[#10291b] p-3 text-xs text-emerald-100/80">
         <p className="mb-2 break-words">Packaging: <strong className="text-white">{packaging}</strong></p>
-        <div className="grid grid-cols-4 gap-2 text-center">{([ ["Bank", stock.bank], ["Floor", stock.floor], ["Reserved", stock.reserved], ["Total", stock.total] ] as const).map(([label, value]) => <div key={label}><span className="block text-emerald-100/65">{label}</span><strong className="block text-sm text-lime-200 tabular-nums">{value}</strong></div>)}</div>
+        <div className="grid grid-cols-3 gap-2 text-center">{([ ["Bank", stock.bank], ["Floor", stock.floor], ["Total", stock.total] ] as const).map(([label, value]) => <div key={label}><span className="block text-emerald-100/65">{label}</span><strong className="block text-sm text-lime-200 tabular-nums">{value}</strong></div>)}</div>
       </div>
     </div>
   </div>;
@@ -659,6 +667,7 @@ function EditProductModal({
 
 export function ManagerInventoryBrowser({
   products,
+  packagingConfigurations = [],
   locations = {},
   latestCounts = {},
   stockFeaturesEnabled = true,
@@ -670,6 +679,7 @@ export function ManagerInventoryBrowser({
   historyHref = "/dashboard/manager/inventory/history"
 }: {
   products: ManagerInventoryProduct[];
+  packagingConfigurations?: import("@/lib/manager/packaging-configurations").PackagingConfiguration[];
   locations?: Record<string, StockLocation>;
   latestCounts?: Record<string, LatestStockCount>;
   stockFeaturesEnabled?: boolean;
@@ -693,6 +703,7 @@ export function ManagerInventoryBrowser({
   const [listManageProductId, setListManageProductId] = useState<string | null>(null);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [message, setMessage] = useState<POSMessage | null>(null);
+  const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
   const strainPanelRef = useRef<HTMLDivElement>(null);
 
 
@@ -739,6 +750,24 @@ export function ManagerInventoryBrowser({
   const packageProduct = useMemo(() => browserProducts.find((product) => product.id === packageProductId) ?? null, [browserProducts, packageProductId]);
   const listManageProduct = useMemo(() => browserProducts.find((product) => product.id === listManageProductId) ?? null, [browserProducts, listManageProductId]);
   const stockDialogProduct = stockDialog ? localProducts.find(product => product.id === stockDialog.productId) : null;
+
+  function scanProduct(barcode: string) {
+    const product = findBarcodeProduct(browserProducts, barcode);
+    if (!product) { setMessage({ tone: "error", text: UNKNOWN_BARCODE_MESSAGE }); return; }
+    if (inventoryView === "low-stock" && !needsLowStockAttention(product)) setInventoryView("manage");
+    setCategory(product.categorySlug);
+    setSubcategory(product.subcategory);
+    setCultivationType(product.cultivationType ?? "");
+    setHighlightedProductId(product.id);
+    setMessage({ tone: "success", text: inventoryView === "stock-taking"
+      ? `${product.name} selected. Choose Count Bank or Count Floor, then review before saving.`
+      : `${product.name} located in your store inventory.` });
+  }
+
+  useEffect(() => {
+    if (!highlightedProductId) return;
+    document.getElementById(`inventory-product-${highlightedProductId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightedProductId, inventoryView, visibleProducts]);
 
   const selectCategory = useCallback((nextCategory: string) => {
     setCategory(nextCategory);
@@ -800,6 +829,7 @@ export function ManagerInventoryBrowser({
           <div className="flex w-fit max-w-full gap-2 overflow-x-auto rounded-xl bg-[linear-gradient(145deg,#102117,#070c09)] p-2 shadow-[0_0_18px_rgba(34,197,94,0.12),inset_0_1px_0_rgba(255,255,255,0.09)]" role="group" aria-label="Inventory sections">
             {([
               { value: "manage" as const, label: "Manage Inventory", count: browserProducts.length },
+              { value: "barcodes" as const, label: "Barcode Management" },
               { value: "low-stock" as const, label: "Low Stock Alerts", count: lowStockProductCount },
               { value: "stock-taking" as const, label: "Stock Taking" },
               { value: "bank-floor" as const, label: "Bank & Floor" }
@@ -839,6 +869,7 @@ export function ManagerInventoryBrowser({
           )}
         </div>
 
+        {inventoryView !== "barcodes" && <><BarcodeScanInput label="Find product by barcode" onScan={scanProduct} className="mb-3 max-w-xl" />
         <FilterPanel
           message={message}
           visibleCategories={visibleFilterCategories}
@@ -853,12 +884,14 @@ export function ManagerInventoryBrowser({
           onSelectCategory={selectCategory}
           onSelectCultivationType={selectCultivationType}
           onSelectSubcategory={selectSubcategory}
-        />
+        /></>}
 
-        {browserProducts.length === 0 ? (
+        {inventoryView === "barcodes" ? (
+          <BarcodeManagement products={localProducts} onProductChanged={(id, update) => setLocalProducts(current => current.map(product => product.id === id ? { ...product, ...update } : product))} />
+        ) : browserProducts.length === 0 ? (
           <EmptyState title="No products available yet." body="Products created from Add Stock will appear here." />
         ) : inventoryView === "stock-taking" || inventoryView === "bank-floor" ? (
-          <StockSection key={inventoryView} view={inventoryView} products={visibleProducts} locations={locations} latestCounts={latestCounts} onOpen={setStockDialog} onCountSaved={text => setMessage({ tone: "success", text })} />
+          <StockSection key={inventoryView} view={inventoryView} products={visibleProducts} locations={locations} latestCounts={latestCounts} highlightedProductId={highlightedProductId} onOpen={setStockDialog} onCountSaved={text => setMessage({ tone: "success", text })} />
         ) : inventoryView === "manage" && !hasRequiredFilters ? (
           <EmptyState title="Select a category and filters to view products." body="Choose a category, then select the required filter buttons." />
         ) : visibleProducts.length === 0 ? (
@@ -867,13 +900,14 @@ export function ManagerInventoryBrowser({
             body={inventoryView === "low-stock" ? "This filter only shows products at zero stock or at/below their existing low-stock threshold." : "Try a different category or filter combination."}
           />
         ) : displayMode === "list" ? (
-          <ManageInventoryListTable products={visibleProducts} locations={locations} onManage={setListManageProductId} />
+          <ManageInventoryListTable products={visibleProducts} locations={locations} highlightedProductId={highlightedProductId} onManage={setListManageProductId} />
         ) : (
           <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-[repeat(2,minmax(240px,300px))] lg:grid-cols-[repeat(3,minmax(240px,300px))]">
             {visibleProducts.map((product) => (
               <ManagerInventoryCard
                 key={product.id}
                 product={product}
+                highlighted={highlightedProductId === product.id}
                 onEdit={setSelectedProductId}
                 onPackage={setPackageProductId}
                 packageEnabled={stockFeaturesEnabled}
@@ -901,7 +935,7 @@ export function ManagerInventoryBrowser({
         visibilityAction={visibilityAction} archiveAction={archiveAction}
         onProductArchived={(id, text) => { setListManageProductId(null); handleProductArchived(id, text); }}
         onVisibilityChanged={handleVisibilityChanged} />}
-      {packageProduct && <PackageProductDialog key={packageProduct.id} product={packageProduct.managerProduct} products={localProducts} locations={locations} onClose={() => setPackageProductId(null)} onSuccess={text => setMessage({ tone: "success", text })} />}
+      {packageProduct && <PackageProductDialog key={packageProduct.id} product={packageProduct.managerProduct} products={localProducts} configurations={packagingConfigurations} locations={locations} onClose={() => setPackageProductId(null)} onSuccess={text => setMessage({ tone: "success", text })} />}
     </main>
   );
 }

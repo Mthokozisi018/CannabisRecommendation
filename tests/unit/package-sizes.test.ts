@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { existingPackageWeights, isValidPackageWeight, packageWeightLabel, packagingStickerLabel } from "@/lib/manager/package-sizes";
+import { existingPackageWeights, isValidPackageWeight, packageFamilyName, packageWeightLabel, packagingStickerLabel } from "@/lib/manager/package-sizes";
+
+it("recognizes current and legacy packaged variant names", () => {
+  for (const divider of ["-", "\u2013", "\u00e2\u20ac\u201c"]) {
+    expect(packageFamilyName({ category: "Flower", product_name: `Blue Dream ${divider} 5g` })).toBe("Blue Dream");
+    expect(packageFamilyName({ category: "Pre-Rolls", product_name: `Wedding Cake ${divider} 4 pack` })).toBe("Wedding Cake");
+  }
+});
 
 it("deduplicates stored Flower weights and formats decimal labels", () => {
   const weights = existingPackageWeights([

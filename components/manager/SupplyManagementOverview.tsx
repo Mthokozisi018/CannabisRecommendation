@@ -10,8 +10,9 @@ import { SUPPLIER_CATEGORIES, supplierCategoryLabel } from "@/lib/manager/suppli
 import type { OverviewFilters, SupplyOverviewResult } from "@/lib/manager/supply-overview";
 import styles from "./SupplyHistoryOverview.module.css";
 
-const grid = "lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.15fr)_minmax(140px,0.9fr)_minmax(96px,0.55fr)]";
-const cells = "[&>span]:min-w-0 [&>span]:break-words lg:gap-0 lg:items-stretch [&>span]:lg:flex [&>span]:lg:flex-col [&>span]:lg:justify-center [&>span]:lg:px-4 [&>span]:lg:py-3 [&>span:last-child]:lg:px-0 [&>span+span]:lg:border-l-2 [&>span+span]:lg:border-[#405347]";
+const grid = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.98fr)_minmax(0,1.05fr)_minmax(0,1.05fr)_minmax(0,0.65fr)_minmax(64px,0.3fr)]";
+const cells = "[&>span]:min-w-0 [&>span]:break-words lg:gap-0 lg:items-stretch [&>span]:lg:flex [&>span]:lg:flex-col [&>span]:lg:justify-center [&>span]:lg:px-1.5 [&>span]:lg:py-3 [&>span:last-child]:lg:px-0 [&>span+span]:lg:border-l-2 [&>span+span]:lg:border-[#405347]";
+const compactRow = "grid min-h-12 w-full gap-3 bg-[#0a100c] px-4 py-2 text-left transition hover:bg-[#122017] focus:bg-[#122017] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#72d943] md:grid-cols-3 md:items-center md:gap-2 md:px-5 md:py-1 lg:gap-0 lg:px-0 lg:py-0 [&>span]:min-w-0 [&>span]:break-words [&>span]:lg:flex [&>span]:lg:flex-col [&>span]:lg:justify-center [&>span]:lg:px-4 [&>span]:lg:py-1.5 [&>span:last-child]:lg:px-0 [&>span+span]:lg:border-l-2 [&>span+span]:lg:border-[#405347]";
 const tones: Record<string, string> = { Flower: "bg-[#145f2b]", "Pre-Rolls": "bg-[#504029]", Edibles: "bg-[#774516]", "Vape Cartridges": "bg-[#52306c]", "Disposable Vapes": "bg-[#52306c]", Concentrates: "bg-[#683841]", Accessories: "bg-[#075780]" };
 const money = (value: number) => `R ${value.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\u00a0/g, " ")}`;
 function Badge({ category }: { category: string }) {
@@ -19,8 +20,19 @@ function Badge({ category }: { category: string }) {
 }
 type FilterKey = "period" | "supplier" | "recordedBy" | "category";
 type Option = { value: string; label: string };
-function HeaderFilter({ label, value, options, open, onToggle }: {
+function periodDetail(period: string, now = new Date()) {
+  if (period === "all") return "";
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Johannesburg", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now);
+  const number = (type: string) => Number(parts.find(part => part.type === type)?.value);
+  const year = number("year"), month = number("month"), day = number("day");
+  if (period === "year") return String(year);
+  if (period === "month") return new Intl.DateTimeFormat("en-ZA", { timeZone: "Africa/Johannesburg", month: "short" }).format(now);
+  const firstDayOffset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  return `Week ${Math.floor((day + firstDayOffset - 1) / 7) + 1}`;
+}
+function HeaderFilter({ label, value, options, open, onToggle, detail }: {
   label: string; value: string; options: Option[];
+  detail?: string;
   open: boolean; onToggle: (element: HTMLElement) => void;
 }) {
   const selected = options.find(option => option.value === value);
@@ -28,10 +40,13 @@ function HeaderFilter({ label, value, options, open, onToggle }: {
   const active = value !== options[0]?.value;
   return <button type="button" aria-label={`Filter ${label}: ${selectedLabel}`} aria-haspopup="menu" aria-expanded={open}
     onClick={event => onToggle(event.currentTarget)}
-    className="flex min-h-9 w-full min-w-0 items-center gap-1 rounded-md px-1 text-left transition hover:bg-[#315638] focus:outline-none focus:ring-2 focus:ring-[#72d943]">
+    className="flex min-h-10 w-full min-w-0 items-center justify-between gap-1 rounded-lg px-0.5 text-left text-[10px] transition hover:bg-[#315638]/70 focus:outline-none focus:ring-2 focus:ring-[#72d943] lg:text-[9px] xl:gap-2 xl:px-1 xl:text-xs">
     <span className="shrink-0 whitespace-nowrap">{label}</span>
-    <span title={selectedLabel} className={`min-w-0 max-w-full truncate rounded-full border px-2 py-1 text-[10px] font-bold leading-tight normal-case tracking-normal ${active ? "border-[#8aee72]/70 bg-[#278248] text-white" : "border-[#72d943]/35 bg-[#245438]/70 text-[#d5f6c8]"}`}>{selectedLabel}</span>
-    <ChevronDown aria-hidden size={14} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+    <span className="ml-auto flex min-w-0 shrink items-center gap-1 xl:gap-1.5">
+      <span title={selectedLabel} className={`min-w-0 truncate whitespace-nowrap rounded-md border px-1 py-1 text-[10px] font-extrabold leading-none normal-case tracking-normal shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] lg:text-[9px] xl:px-2 xl:text-[10px] ${active ? "border-[#a6f57d] bg-[#267a3c] text-white shadow-[0_0_0_1px_rgba(166,245,125,0.18),inset_0_1px_0_rgba(255,255,255,0.12)]" : "border-[#5c8465] bg-[#173b25] text-[#d8efda]"}`}>{selectedLabel}</span>
+      {detail && <span className="shrink-0 whitespace-nowrap rounded-md border border-[#8ab977] bg-[#1b5630] px-1 py-1 text-[10px] font-extrabold leading-none text-lime-100 lg:text-[9px] xl:px-2 xl:text-[10px]">{detail}</span>}
+      <span className={`grid size-5 shrink-0 place-items-center rounded-md border transition-colors lg:size-4 xl:size-6 ${active || open ? "border-[#8fd96c] bg-[#235c33] text-[#d6ffb7]" : "border-[#4e7055] bg-[#142e1e] text-[#b8dab3]"}`}><ChevronDown aria-hidden size={12} className={`transition-transform ${open ? "rotate-180" : ""}`} /></span>
+    </span>
   </button>;
 }
 
@@ -95,7 +110,7 @@ export function SupplyManagementOverview({ initialResult, onViewSupplier }: { in
     setOpenMenu(null);
     load({ ...currentFilters.current, [key]: value, page: 1 } as OverviewFilters);
   };
-  const header = (key: FilterKey, label: string) => <HeaderFilter label={label} value={filters[key]} options={options[key]}
+  const header = (key: FilterKey, label: string) => <HeaderFilter label={label} value={filters[key]} options={options[key]} detail={key === "period" ? periodDetail(filters.period) : undefined}
     open={openMenu === key} onToggle={element => toggle(key, element)} />;
   const shown = result.transactions.length;
   return <div className="w-full min-w-0 max-w-none">
@@ -113,12 +128,12 @@ export function SupplyManagementOverview({ initialResult, onViewSupplier }: { in
         const supplierExists = result.suppliers.some(supplier => supplier.id === transaction.supplierId);
         return <article key={transaction.id} data-supply-transaction={transaction.id} className={groupedTableStyles.record}>
           <button type="button" aria-label={`${expanded ? "Collapse" : "Expand"} supply ${transaction.reference}`} aria-expanded={expanded} aria-controls={detailsId}
-            onClick={() => setExpandedId(expanded ? null : transaction.id)} className={`${groupedTableStyles.row} ${grid} ${cells} lg:px-0 lg:py-0`}>
-            <span><span className="block text-xs text-white/60 lg:hidden">Date & Time</span><span className="block font-bold">{transaction.dateTime}</span><span className="block break-all text-xs text-[#9ee57d]">{transaction.reference}</span></span>
-            <span><span className="block text-xs text-white/60 lg:hidden">Supplier</span><span className="font-bold">{transaction.supplierName}</span></span>
-            <span><span className="block text-xs text-white/60 lg:hidden">Recorded By</span>{transaction.recordedBy}</span>
+            onClick={() => setExpandedId(expanded ? null : transaction.id)} className={`${compactRow} ${grid}`}>
+            <span><span className="block text-xs text-white/60 lg:hidden">Date & Time</span><span className="block font-bold lg:whitespace-nowrap lg:text-xs min-[1200px]:text-base">{transaction.dateTime}</span></span>
+            <span><span className="block text-xs text-white/60 lg:hidden">Supplier</span><span title={transaction.supplierName} className="max-w-full font-bold lg:truncate">{transaction.supplierName}</span></span>
+            <span><span className="block text-xs text-white/60 lg:hidden">Recorded By</span><span title={transaction.recordedBy} className="max-w-full lg:truncate">{transaction.recordedBy}</span></span>
             <span><span className="block text-xs text-white/60 lg:hidden">Category</span><span className="flex flex-wrap gap-1">{transaction.categories.map(category => <Badge key={category} category={category} />)}</span></span>
-            <span><span className="block text-xs text-white/60 lg:hidden">Total Supply Cost</span><span className="font-black text-[#9ee57d]">{money(transaction.totalCost)}</span></span>
+            <span><span className="block text-xs text-white/60 lg:hidden">Total Supply Cost</span><span className="font-black text-[#9ee57d] lg:whitespace-nowrap">{money(transaction.totalCost)}</span></span>
             <span className="flex items-center justify-end"><ChevronDown aria-hidden size={20} className={`shrink-0 text-[#72d943] transition-transform ${expanded ? "rotate-180" : ""}`} /></span>
           </button>
           {expanded && <div id={detailsId} className={`${groupedTableStyles.detail} ${styles.detailReveal}`}>

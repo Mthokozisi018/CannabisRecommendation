@@ -1,16 +1,20 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { writeFile } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { SupplierOverview, SupplierPaymentRow, SupplierReceivedRow, SupplierSoldRow } from "@/lib/manager/supplier-dashboard";
 
 const mocks = vi.hoisted(() => ({ overview: vi.fn(), totals: vi.fn(), tab: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/dashboard-session", () => ({ requireActiveManagerDashboardSession: vi.fn(async () => ({ storeName: "Demo Store" })) }));
 vi.mock("@/lib/manager/supplier-dashboard", () => ({
   getSupplierOverview: mocks.overview,
   getSupplierStatementTotals: mocks.totals,
   getSupplierTab: mocks.tab
 }));
 import { GET } from "@/app/api/manager/suppliers/[supplierId]/statement/route";
+import { buildSupplierStatementPdf } from "@/lib/manager/supplier-statement-pdf";
 
 const overview: SupplierOverview = {
   supplier: { id: "supplier-1", name: "BudHouse", phone: null, email: null, contact_person: null, status: "active" },
@@ -72,6 +76,15 @@ it.each(["xlsx","pdf"])("creates a %s statement", async format => {
   const response = await GET(url(format), context);
   expect(response.status).toBe(200);
   const buffer = await response.arrayBuffer();
+  if (format === "pdf" && process.env.GREENCHOICE_PDF_SAMPLE_DIR) {
+    mkdirSync(process.env.GREENCHOICE_PDF_SAMPLE_DIR, { recursive: true });
+    const sample = await buildSupplierStatementPdf({ supplier: overview.supplier, storeName: "Demo Store",
+      startDate: "2026-11-01", endDate: "2026-11-30", generatedAt: new Date("2026-12-04T10:00:00Z"),
+      summary: { openingBalance: 0, closingBalance: 40, stockReceived: 100,
+        consignmentSold: 100, payments: 60, adjustments: 0, adjustmentRows: [] },
+      received: [{ ...received, product_name: "GreenChoice Sunrise Flower 2.5g" }], sold: [sold], payments: [payment] });
+    await writeFile(join(process.env.GREENCHOICE_PDF_SAMPLE_DIR, "supplier-statement.pdf"), sample);
+  }
   if (format==="pdf" && process.env.SUPPLIER_STATEMENT_PREVIEW) {
     await writeFile(process.env.SUPPLIER_STATEMENT_PREVIEW, Buffer.from(buffer));
   }

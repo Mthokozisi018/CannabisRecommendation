@@ -57,7 +57,7 @@ export function SupplyHistoryOverview({ initialReport, onRegister, onViewSupplie
   const change = (patch: Partial<SupplyFilters>) => load({ ...currentFilters.current, ...patch, search, page: 1 });
   const emptyMessage = report.emptyReason === "month" ? `No supplies recorded for ${supplyPeriodLabel(report.filters.month)}.` : report.emptyReason === "week" ? "No supplies recorded during the selected week." : "No matching supplies found.";
   return <div className="mx-auto max-w-[1280px]">
-    {!compact && <div aria-label="Filtered supply summary" aria-busy={pending} className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    {!compact && <div aria-label="Filtered supply summary" aria-busy={pending} className="mt-5 grid gap-3 sm:grid-cols-2 md:grid-cols-4 md:gap-2 min-[1200px]:gap-3">
       {[["Supply Transactions", report.summary.transactions, "Unique recorded transactions", "bg-[#0f6333]"], ["Suppliers", report.summary.suppliers, "Unique suppliers in these transactions", "bg-[#0d4d68]"], ["Products Received", report.summary.uniqueProducts.toLocaleString("en-ZA"), "Total unique products received.", "bg-[#6b4b0e]"], ["Total Supply Cost", money(report.summary.totalCost), "Full acquisition cost of matching transactions", "bg-[#4a2a68]"]].map(([label, value, caption, fill]) => <article key={label} className={`rounded-xl border-2 border-[#72d943] ${fill} p-4`}><h3 className="text-sm font-bold">{label}</h3><p className="my-2 break-words text-2xl font-black text-[#b8f09f]">{pending || error ? "—" : value}</p><p className="text-xs text-white">{caption}</p></article>)}
     </div>}
     {!compact && <div className="mt-5 flex flex-wrap items-end gap-3">

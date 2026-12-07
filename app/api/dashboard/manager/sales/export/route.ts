@@ -20,9 +20,9 @@ export async function POST(request: Request) {
     if (!session.isManager || !session.assignedStoreId) return NextResponse.json({ error: "Manager access required." }, { status: 403, headers: privateHeaders });
     await assertRateLimit(`manager:sales-export:${session.authUserId}`, 8, 60_000);
     const report = await getManagerSalesReport(session, await request.json(), { includeAll: true });
-    const pdf = buildManagerSalesReportPdf({ report, storeName: session.storeName, generatedAt: new Date() });
+    const pdf = await buildManagerSalesReportPdf({ report, storeName: session.storeName, generatedAt: new Date() });
     const filename = `greenchoice-sales-${report.filters.month}.pdf`;
-    return new Response(pdf, {
+    return new Response(Uint8Array.from(pdf).buffer, {
       status: 200,
       headers: {
         ...privateHeaders,

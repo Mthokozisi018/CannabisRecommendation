@@ -51,7 +51,7 @@ await new Promise(resolve => server.listen(3018, "127.0.0.1", resolve));
 const browser = await chromium.launch({ headless: true });
 const results = [];
 try {
-  for (const width of [1440, 1024, 768, 390]) {
+  for (const width of [1440, 1180, 1024, 820, 768, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 1000 }, timezoneId: "America/Los_Angeles" });
     const errors = []; page.on("pageerror", error => errors.push(error.message));
     await page.clock.install({ time: new Date("2026-10-08T08:00:00Z") });
@@ -72,6 +72,13 @@ try {
     const productsKpi = page.locator('[aria-label="Filtered supply summary"] article').filter({ has: page.getByRole("heading", { name: "Products Received", exact: true }) });
     await expect(productsKpi.locator("p").first()).toHaveText("2");
     await expect(productsKpi).toContainText("Total unique products received.");
+    if (width >= 768) {
+      const cards = await page.locator('[aria-label="Filtered supply summary"] article').all();
+      const boxes = await Promise.all(cards.map(card => card.boundingBox()));
+      assert.ok(boxes.every(box => Math.abs(box.y - boxes[0].y) < 2), `Supply KPI cards wrapped at ${width}px`);
+      assert.ok(boxes.every(box => Math.abs(box.width - boxes[0].width) < 2), `Supply KPI cards have unequal widths at ${width}px`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
     await page.screenshot({ path: `${out}/transactions-${width}.png`, fullPage: true, animations: "disabled" });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByLabel("Recorded by filter").selectOption("manager-b"); await expect(records).toHaveCount(1);

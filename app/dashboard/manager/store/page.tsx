@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, Store } from "lucide-react";
 import { DashboardBackdrop } from "@/components/GreenChoiceDashboard";
 import { ManagerStoreForm } from "@/components/manager/ManagerStoreForm";
+import { ManagerBarcodeScannerTest } from "@/components/manager/ManagerBarcodeScannerTest";
 import { requireCompletedManagerDashboardSession } from "@/lib/manager/onboarding";
 import { getOwnManagerStoreSettings } from "@/lib/manager/store-settings";
 
@@ -36,6 +37,7 @@ export default async function ManagerStorePage() {
         <div className="mt-5">
           <ManagerStoreForm settings={settings} />
         </div>
+        <ManagerBarcodeScannerTest />
       </div>
     </main>
   );
