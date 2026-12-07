@@ -13,3 +13,4 @@ docs/
 ADD_STOCK_REVIEW.md
 CUSTOMER_REFACTOR_AUDIT.md
 LOCAL_POS_CHECKOUT_REPORT.md
+node_modules_junction/

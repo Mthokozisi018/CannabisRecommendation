@@ -27,3 +27,4 @@ Thumbs.db
 # Sentry Config File
 .env.sentry-build-plugin
 .env.local
+node_modules_junction/
