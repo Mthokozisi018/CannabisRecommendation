@@ -103,6 +103,18 @@ test("franchise onboarding, isolation, management, analytics and concurrent staf
       surname: "Administrator",
       phone: "+27821234567",
     });
+    // This suite checks franchise workflows after onboarding. Give only its
+    // generated franchise a staging billing entitlement, then remove it below.
+    const owner = await service.from("staff_profiles").select("id")
+      .eq("auth_user_id", fa).single();
+    expect(owner.error).toBeNull();
+    const entitlement = await service.from("billing_accounts").insert({
+      franchise_id: franchises[0],
+      owner_profile_id: owner.data!.id,
+      status: "active",
+      onboarding_paid_at: new Date().toISOString(),
+    });
+    expect(entitlement.error).toBeNull();
     const faOther = await createAuth(
       `fa-other-${marker}@example.com`,
       "franchise_admin",
@@ -517,7 +529,7 @@ test("franchise onboarding, isolation, management, analytics and concurrent staf
       if (profiles.error) throw profiles.error;
       const profileIds = (profiles.data || []).map((profile) => profile.id);
       if (profileIds.length) {
-        const billing = await service.from("billing_accounts").delete().in("owner_profile_id", profileIds).eq("status", "onboarding_due");
+        const billing = await service.from("billing_accounts").delete().in("owner_profile_id", profileIds);
         if (billing.error) throw billing.error;
       }
       await service.from("audit_logs").delete().in("user_id", users);
