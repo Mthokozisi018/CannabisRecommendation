@@ -85,7 +85,7 @@ export function RevenuePlot({ values, title, period, xAxisTitle, fitPeriod = fal
               onClick={() => setSelected(p.label)} onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(p.label); }
                 if (e.key === "Escape") setSelected(null);
-              }}><title>{tooltip}: {amount}</title></circle>
+              }}><title>{`${tooltip}: ${amount}`}</title></circle>
             {active ? <g role="tooltip" pointerEvents="none">
               <rect x={tooltipX} y={Math.max(2, p.y - 70)} width={tooltipWidth} height="38" rx="6" fill="#071b10" stroke="#73ee93" />
               <text x={tooltipCenter} y={Math.max(2, p.y - 70) + 15} textAnchor="middle" fill="#fff" fontSize="12">{tooltipText}</text>

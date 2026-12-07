@@ -43,7 +43,7 @@ export function RevenueBars({ values, title, expanded = false }: { values: { lab
           const x = slot * (i + .5);
           const y = bottom - (v.value / scale.max) * (bottom - plotTop);
           return <g key={`${v.label}-${i}`} aria-label={`${v.label}: ${chartMoney.format(v.value)}`}>
-            <title>{v.label}: {chartMoney.format(v.value)}</title>
+            <title>{`${v.label}: ${chartMoney.format(v.value)}`}</title>
             <rect x={x - barWidth / 2} y={v.value === 0 ? bottom - 2 : y} width={barWidth} height={Math.max(2, bottom - y)} rx="3" fill={`url(#${gradient})`} />
             <text x={x} y={y - 9} textAnchor="middle" className={styles.pointValue}>{chartMoney.format(v.value)}</text>
             <line x1={x} x2={x} y1={bottom} y2={bottom + 5} className={styles.axisLine} />

@@ -21,6 +21,7 @@ import {
 } from "@/lib/franchise/validation";
 import type { FranchiseActionState } from "@/lib/franchise/types";
 import { normalizeSAPhone, slugForStoreName } from "@/lib/manager/onboarding";
+import { storeDayKeys } from "@/lib/manager/store-settings-fields";
 import {
   normalizeStoreImage,
   storeImageObjectPath,
@@ -55,6 +56,7 @@ export async function saveFranchiseStoreAction(
       60 * 60_000,
     );
     const operation = input.storeId ? "update_store" : "create_store";
+    const requestedHours = input.storeId ? JSON.parse(input.openingHours || "{}") : null;
     const id = await franchiseMutation(session.authUserId, operation, {
       ...data,
       phone: normalizeSAPhone(data.phone),
@@ -62,9 +64,9 @@ export async function saveFranchiseStoreAction(
         ? {
             storeId: input.storeId,
             active: input.active === "true",
-            openingHours: openingHoursSchema.parse(
-              JSON.parse(input.openingHours || "{}"),
-            ),
+            openingHours: openingHoursSchema.parse(Object.fromEntries(
+              storeDayKeys.map(day => [day, requestedHours?.[day] ?? { closed: true }]),
+            )),
           }
         : { slug: slugForStoreName(data.name), idempotencyKey: z.string().uuid("Refresh the store form and try again.").parse(input.idempotencyKey) }),
     });

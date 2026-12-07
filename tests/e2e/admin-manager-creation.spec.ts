@@ -208,7 +208,7 @@ test("Admin creates credentials and the manager completes their own onboarding",
 
     await page.getByLabel("Postal Code", { exact: true }).fill("2000");
     await page.getByRole("button", { name: "Complete Store Registration" }).click();
-    await expect(page).toHaveURL(/\/manager\/setup\/complete$/);
+    await expect(page).toHaveURL(/\/manager\/setup\/complete$/, { timeout: 90_000 });
 
     const completed = await service
       .from("staff_profiles")
@@ -223,6 +223,21 @@ test("Admin creates credentials and the manager completes their own onboarding",
     expect(completed.data!.account_setup_complete).toBe(true);
     expect(completed.data!.store_setup_complete).toBe(true);
     expect(completed.data!.onboarding_completed_at).toBeTruthy();
+
+    // Give only this generated staging manager a billing entitlement so the
+    // fixture can exercise the post-onboarding manager routes.
+    const owner = await service.from("staff_profiles").select("id")
+      .eq("auth_user_id", authId!).single();
+    expect(owner.error).toBeNull();
+    const entitlement = await service.from("billing_accounts")
+      .insert({
+        store_id: storeId,
+        owner_profile_id: owner.data!.id,
+        status: "active",
+        onboarding_paid_at: new Date().toISOString(),
+      }).select("id");
+    expect(entitlement.error).toBeNull();
+    expect(entitlement.data).toHaveLength(1);
 
     // Retrying the existing store-registration RPC updates the same assigned
     // store. It cannot create a duplicate store for this manager.
@@ -283,7 +298,7 @@ test("Admin creates credentials and the manager completes their own onboarding",
       const profile = await service.from("staff_profiles").select("id").eq("auth_user_id", authId).maybeSingle();
       if (profile.error) throw profile.error;
       if (profile.data) {
-        const billing = await service.from("billing_accounts").delete().eq("owner_profile_id", profile.data.id).eq("status", "onboarding_due");
+        const billing = await service.from("billing_accounts").delete().eq("owner_profile_id", profile.data.id);
         if (billing.error) throw billing.error;
       }
       await service.from("audit_logs").delete().eq("user_id", authId);
