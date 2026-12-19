@@ -14,12 +14,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <TopBar />
+        {process.env.GREENCHOICE_ENV !== "demo" ? <TopBar /> : null}
         {children}
-        <Suspense fallback={null}>
-          <NavigationLoadingOverlay />
-        </Suspense>
-        <Suspense fallback={null}><PublicTelemetry /></Suspense>
+        {process.env.GREENCHOICE_ENV !== "demo" ? <Suspense fallback={null}><NavigationLoadingOverlay /></Suspense> : null}
+        {process.env.GREENCHOICE_ENV !== "demo" ? <Suspense fallback={null}><PublicTelemetry /></Suspense> : null}
       </body>
     </html>
   );

@@ -201,6 +201,22 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const requestId = request.headers.get("x-request-id")?.slice(0, 120) || crypto.randomUUID();
   const nonce = btoa(crypto.randomUUID());
+  if (process.env.GREENCHOICE_ENV === "demo") {
+    const demoProjectId = process.env.DEMO_VERCEL_PROJECT_ID?.trim();
+    if (!demoProjectId || process.env.VERCEL_PROJECT_ID !== demoProjectId ||
+      ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "PAYSTACK_SECRET_KEY"].some((key) => process.env[key]?.trim())) {
+      return new NextResponse("Demo configuration unavailable.", { status: 503 });
+    }
+    if (pathname === "/") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/demo";
+      return secureResponse(NextResponse.redirect(url), request, requestId, nonce);
+    }
+    if (pathname !== "/demo" && !pathname.startsWith("/demo/")) {
+      return secureResponse(new NextResponse("Not found.", { status: 404 }), request, requestId, nonce);
+    }
+    return secureResponse(createNextResponse(request, requestId, nonce), request, requestId, nonce);
+  }
   const isLegacyRoute = pathname === "/" || legacyRoutePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
   if (retiredRoutePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) {

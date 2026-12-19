@@ -43,19 +43,18 @@ describe("Vercel environment identity", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", `https://${ref}.supabase.co`);
     vi.stubEnv("PRODUCTION_SUPABASE_PROJECT_REF", "production_ref");
     vi.stubEnv("STAGING_SUPABASE_PROJECT_REF", "staging_ref");
-    expect(() => assertSupabaseEnvironmentIdentity()).toThrow(/isolated from production and staging/);
+    expect(() => assertSupabaseEnvironmentIdentity()).toThrow(/must not have database/);
   });
 
-  it("keeps an isolated demo deployment disabled until visitor isolation is implemented", () => {
+  it("allows a frontend-only demo with no backend credentials", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("GREENCHOICE_ENV", "demo");
     vi.stubEnv("VERCEL_PROJECT_ID", "prj_demo_test");
     vi.stubEnv("DEMO_VERCEL_PROJECT_ID", "prj_demo_test");
-    vi.stubEnv("EXPECTED_SUPABASE_PROJECT_REF", "demo_ref");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://demo_ref.supabase.co");
-    vi.stubEnv("PRODUCTION_SUPABASE_PROJECT_REF", "production_ref");
-    vi.stubEnv("STAGING_SUPABASE_PROJECT_REF", "staging_ref");
-    expect(() => validateProductionEnvironment()).toThrow(/Public demo runtime is disabled/);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "");
+    vi.stubEnv("PAYSTACK_SECRET_KEY", "");
+    expect(() => validateProductionEnvironment()).not.toThrow();
   });
 });

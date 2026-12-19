@@ -41,10 +41,15 @@ export function greenChoiceEnvironment(): GreenChoiceEnvironment {
 
 export function assertSupabaseEnvironmentIdentity() {
   const environment = greenChoiceEnvironment();
+  if (environment === "demo") {
+    if (["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "PAYSTACK_SECRET_KEY", "UPSTASH_REDIS_REST_TOKEN", "RATE_LIMIT_REDIS_REST_TOKEN"].some((name) => process.env[name]?.trim())) {
+      throw new Error("Frontend demo must not have database, payment, or Redis credentials.");
+    }
+    return;
+  }
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const expectedProjectRef = process.env.EXPECTED_SUPABASE_PROJECT_REF?.trim();
   const productionProjectRef = process.env.PRODUCTION_SUPABASE_PROJECT_REF?.trim();
-  const stagingProjectRef = process.env.STAGING_SUPABASE_PROJECT_REF?.trim();
 
   if (process.env.NODE_ENV !== "production" && environment === "development") return;
   if (!supabaseUrl || !expectedProjectRef) {
@@ -67,11 +72,6 @@ export function assertSupabaseEnvironmentIdentity() {
   if (environment === "production" && productionProjectRef && actualProjectRef !== productionProjectRef) {
     throw new Error("Production must use the designated production Supabase project.");
   }
-  if (environment === "demo" && (!productionProjectRef || !stagingProjectRef ||
-    actualProjectRef === productionProjectRef || actualProjectRef === stagingProjectRef ||
-    productionProjectRef === stagingProjectRef)) {
-    throw new Error("Demo must use a Supabase project isolated from production and staging.");
-  }
 }
 
 export function requireServerSecret(name: string, minimumLength = 32) {
@@ -87,9 +87,7 @@ export function validateProductionEnvironment() {
 
   greenChoiceEnvironment();
   assertSupabaseEnvironmentIdentity();
-  if (greenChoiceEnvironment() === "demo") {
-    throw new Error("Public demo runtime is disabled until visitor isolation and simulated integrations are implemented and verified.");
-  }
+  if (greenChoiceEnvironment() === "demo") return;
   requireServerSecret("CSRF_SECRET");
   requireServerSecret("SESSION_SIGNING_SECRET");
   requireServerSecret("RATE_LIMIT_KEY_SECRET");

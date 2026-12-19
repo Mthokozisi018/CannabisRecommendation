@@ -1,27 +1,20 @@
-# Public live demo implementation status
+# Frontend-only live demo
 
-This branch starts from `release/greenchoice-20261207`. It is **not a public demo** and must not be deployed as one. The production runtime intentionally rejects `GREENCHOICE_ENV=demo` until the isolation and simulation work below is complete.
+The public demo is a frontend-only route at `/demo` on the shared GreenChoice Next.js codebase. Its state exists only in the visitor's browser memory. Refreshing or using Reset Demo returns the baseline. No demo Supabase project, authentication, durable storage, or payment service is used.
 
-## Completed safety boundary
+## Source data and sanitization
 
-- Demo identity is accepted only on the explicitly designated `DEMO_VERCEL_PROJECT_ID`.
-- The Supabase URL must match `EXPECTED_SUPABASE_PROJECT_REF` and differ from both `PRODUCTION_SUPABASE_PROJECT_REF` and `STAGING_SUPABASE_PROJECT_REF`. Both comparison refs are mandatory in demo mode.
-- Production startup refuses to serve the demo. This is a deliberate safety gate, not a feature flag to bypass.
+`lib/demo/frontend-data.ts` contains selected product names, categories, prices, and inventory quantities read from the authorized source store. It contains new demo IDs. Source image URLs and paths were not copied; the demo uses bundled local placeholder images. Supplier names and balances, sales, customer identity, and franchise store names are fictional. No people, phone numbers, email addresses, payment data, documents, or notes were imported.
 
-## Blocker and outstanding implementation
+## Isolation and external action boundary
 
-The Supabase connection is healthy when supplied its connection `link_id`. The existing organization `Mthokozisi018's Org` is on the Free plan and has two active projects: GreenChoice WorkStation and GreenChoice Staging. The connector quoted $0 monthly for another project, but creation of `greenchoice-demo` was rejected because the organization is at its limit of two active free projects. A plan upgrade would incur a charge and is outside the user's authorization. Do not pause either existing project or use either database as a substitute. No database project, migration, import, Vercel project, or deployment has been created by this branch.
+The demo UI keeps products, suppliers, cart, and sales in React state. A visitor's edits affect only that browser tab and disappear on refresh. The Next.js proxy allows only `/demo` and local static assets when `GREENCHOICE_ENV=demo`; all normal API, auth, dashboard, billing, registration, and payment routes return 404. It redirects `/` to `/demo`. Startup and proxy checks require the designated demo Vercel project ID and reject Supabase, Paystack, and Redis credentials. Production and staging deployments retain their original behavior.
 
-Supabase's current billing policy counts the two active Free projects across **all** organizations where the account is an Owner or Administrator. Creating a second Free organization under the same account therefore cannot supply another free slot. Both connected Supabase identities list only the one existing organization. This rules out the proposed organization workaround without a plan change, regardless of whether organization creation is available in the dashboard.
+## Setup and deployment
 
-## No-cost backend alternatives assessed
+1. Use the `feature/public-live-demo` branch of the GreenChoice repository.
+2. Create a separate Vercel project and set its root to the repository root. Set its production branch to `feature/public-live-demo`.
+3. Configure only `GREENCHOICE_ENV=demo`, `DEMO_VERCEL_PROJECT_ID=<new project ID>`, `APP_URL=<demo URL>`, and `NEXT_PUBLIC_APP_URL=<demo URL>`. Do not link Supabase, Redis, Paystack, or other integrations.
+4. Run typecheck, lint, targeted security tests, build, and browser checks. Verify `/api/*`, `/login`, `/dashboard/*`, and `/billing` return 404 on the demo deployment. Verify `/` and `/demo` are public, POS simulation changes inventory and sales in one tab, a second tab is unaffected, and Reset Demo restores the baseline.
 
-- Self-hosted Supabase would preserve Auth, PostgREST, Storage, and Realtime compatibility, but needs a separately available, publicly reachable server. Supabase documents a minimum of 4 GB RAM, 2 CPU cores, and 40 GB SSD for the full stack. No such no-cost host has been identified or authorized. Vercel Functions cannot serve as a durable Postgres and Storage host.
-- A free hosted Postgres service such as Neon can provide a separate database, but it is not a drop-in Supabase project. The app uses Supabase Auth, Storage, RLS-aware Data API calls, and RPCs across dozens of files. Adapters or replacement services would need implementation and a new security review; a Postgres connection alone does not make the current application operational.
-- A browser-local database could support development fixtures but cannot provide the required secure shared backend, per-visitor server authorization, storage, and cleanup for a public live demo.
-
-No alternative is presently verified to provide the full backend at zero additional cost. The existing environment guard must stay in place.
-
-Before lifting the startup gate, implement and verify: dedicated demo Supabase project and migration history; sanitized baseline and image import; visitor owned session data and RLS on every relevant table, RPC, storage path, cache, and realtime channel; role switching with server authorization; reset and expiry cleanup; rate limits; and backend blocks or simulations for billing, Paystack, messages, webhooks, identity, and other external actions. The current application's payment paths include `lib/billing/paystack.ts`, `lib/billing/transactions.ts`, and `app/api/payments/paystack/webhook/route.ts`; each needs a demo mode audit.
-
-The demo should be published only after isolated browser sessions, direct API abuse tests, all three roles, POS and inventory consistency, regression checks, and cost allowance verification pass. Remove the startup gate only in the same reviewed change that supplies and verifies those controls.
+The frontend demonstration uses existing dashboard backdrop, Manager welcome, POS product card, and cart components. It does not reproduce every existing screen or operation yet. Do not describe it as a complete replica of the production app without further UI review.
