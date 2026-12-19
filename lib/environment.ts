@@ -1,19 +1,27 @@
 import "server-only";
 
-export type GreenChoiceEnvironment = "development" | "staging" | "production";
+export type GreenChoiceEnvironment = "development" | "staging" | "production" | "demo";
 
 export function greenChoiceEnvironment(): GreenChoiceEnvironment {
   const value = process.env.GREENCHOICE_ENV?.trim().toLowerCase();
-  if (value === "development" || value === "staging" || value === "production") {
+  if (value === "development" || value === "staging" || value === "production" || value === "demo") {
     if (process.env.NODE_ENV === "production" && value === "development") {
       throw new Error("A production-mode runtime cannot use the development environment identity.");
     }
-    if (process.env.VERCEL_ENV === "preview" && value !== "staging") {
+    if (process.env.VERCEL_ENV === "preview" && value !== "staging" && value !== "demo") {
       throw new Error("A Vercel preview must use the staging environment identity.");
+    }
+    if (value === "demo") {
+      const demoProjectId = process.env.DEMO_VERCEL_PROJECT_ID?.trim();
+      if (!demoProjectId || process.env.VERCEL_PROJECT_ID !== demoProjectId) {
+        throw new Error("Demo must run on its designated Vercel project.");
+      }
     }
     if (process.env.VERCEL_ENV === "production" && value !== "production") {
       const stagingProjectId = process.env.STAGING_VERCEL_PROJECT_ID?.trim();
-      if (value !== "staging" || !stagingProjectId || process.env.VERCEL_PROJECT_ID !== stagingProjectId) {
+      const demoProjectId = process.env.DEMO_VERCEL_PROJECT_ID?.trim();
+      if (!((value === "staging" && stagingProjectId && process.env.VERCEL_PROJECT_ID === stagingProjectId) ||
+        (value === "demo" && demoProjectId && process.env.VERCEL_PROJECT_ID === demoProjectId))) {
         throw new Error("A Vercel production deployment must use the production environment identity or the designated staging project.");
       }
     }
@@ -36,6 +44,7 @@ export function assertSupabaseEnvironmentIdentity() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const expectedProjectRef = process.env.EXPECTED_SUPABASE_PROJECT_REF?.trim();
   const productionProjectRef = process.env.PRODUCTION_SUPABASE_PROJECT_REF?.trim();
+  const stagingProjectRef = process.env.STAGING_SUPABASE_PROJECT_REF?.trim();
 
   if (process.env.NODE_ENV !== "production" && environment === "development") return;
   if (!supabaseUrl || !expectedProjectRef) {
@@ -58,6 +67,11 @@ export function assertSupabaseEnvironmentIdentity() {
   if (environment === "production" && productionProjectRef && actualProjectRef !== productionProjectRef) {
     throw new Error("Production must use the designated production Supabase project.");
   }
+  if (environment === "demo" && (!productionProjectRef || !stagingProjectRef ||
+    actualProjectRef === productionProjectRef || actualProjectRef === stagingProjectRef ||
+    productionProjectRef === stagingProjectRef)) {
+    throw new Error("Demo must use a Supabase project isolated from production and staging.");
+  }
 }
 
 export function requireServerSecret(name: string, minimumLength = 32) {
@@ -73,6 +87,9 @@ export function validateProductionEnvironment() {
 
   greenChoiceEnvironment();
   assertSupabaseEnvironmentIdentity();
+  if (greenChoiceEnvironment() === "demo") {
+    throw new Error("Public demo runtime is disabled until visitor isolation and simulated integrations are implemented and verified.");
+  }
   requireServerSecret("CSRF_SECRET");
   requireServerSecret("SESSION_SIGNING_SECRET");
   requireServerSecret("RATE_LIMIT_KEY_SECRET");
