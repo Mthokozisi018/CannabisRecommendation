@@ -67,11 +67,13 @@ function contentSecurityPolicy(nonce: string) {
     imageSources.push(supabaseOrigin);
   }
 
-  const scriptSources = ["'self'", `'nonce-${nonce}'`];
-  if (process.env.NODE_ENV === "production") {
-    scriptSources.push("'strict-dynamic'");
-  } else {
-    scriptSources.push("'unsafe-eval'", "https://va.vercel-scripts.com");
+  const scriptSources = process.env.GREENCHOICE_ENV === "demo"
+    ? ["'self'", "'unsafe-inline'"]
+    : ["'self'", `'nonce-${nonce}'`];
+  // Statically rendered demo scripts cannot receive a request nonce.
+  if (process.env.GREENCHOICE_ENV !== "demo") {
+    if (process.env.NODE_ENV === "production") scriptSources.push("'strict-dynamic'");
+    else scriptSources.push("'unsafe-eval'", "https://va.vercel-scripts.com");
   }
 
   return [

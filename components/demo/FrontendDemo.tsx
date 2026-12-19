@@ -94,7 +94,7 @@ export function FrontendDemo() {
             <label className="text-sm font-semibold" htmlFor="demo-role">Switch Role</label>
             <select id="demo-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select>
             <button onClick={reset} className="inline-flex items-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold hover:border-lime-300"><RotateCcw size={16} /> Reset Demo</button>
-            <a href="https://greenchoice.co.za" className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-black text-[#081307]">Get GreenChoice</a>
+            <a href="https://greenchoice-website.vercel.app/" className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-black text-[#081307]">Get GreenChoice</a>
           </div>
         </header>
         <p role="status" className="mt-3 rounded-lg border border-lime-300/25 bg-black/50 px-4 py-2 text-sm text-white/80">{notice}</p>
