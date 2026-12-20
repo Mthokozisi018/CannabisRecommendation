@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { MouseEvent } from "react";
 import { ArrowRight, BarChart3, Boxes, ClipboardCheck, ClipboardList, ShoppingCart, Truck, UsersRound, type LucideIcon } from "lucide-react";
 
 export type CardTone = "green" | "purple" | "blue" | "cyan" | "amber" | "teal";
@@ -109,12 +110,13 @@ const toneStyles: Record<CardTone, { card: string; iconRing: string; icon: strin
   }
 };
 
-export function DashboardActionCard({ href, icon: Icon, title, tone, count, navigationLoading, className, hoverLift = true }: Omit<ManagerCard, "key"> & { count?: number; navigationLoading?: string; className?: string; hoverLift?: boolean }) {
+export function DashboardActionCard({ href, icon: Icon, title, tone, count, navigationLoading, className, hoverLift = true, onClick }: Omit<ManagerCard, "key"> & { count?: number; navigationLoading?: string; className?: string; hoverLift?: boolean; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }) {
   const styles = toneStyles[tone];
 
   return (
     <Link
       href={href as never}
+      onClick={onClick}
       prefetch
       aria-label={title}
       data-navigation-loading={navigationLoading}
@@ -146,12 +148,14 @@ export function ManagerDashboardActions({
   hrefOverrides,
   titleOverrides,
   pendingOrderCount,
-  pendingOrdersEnabled
+  pendingOrdersEnabled,
+  onAction
 }: {
   hrefOverrides?: Partial<Record<ManagerActionKey, string>>;
   titleOverrides?: Partial<Record<ManagerActionKey, string>>;
   pendingOrderCount?: number;
   pendingOrdersEnabled: boolean;
+  onAction?: (key: ManagerActionKey) => void;
 }) {
   return (
     <nav aria-label="Manager dashboard actions" className="gc-manager-actions-grid mx-auto mt-8 grid w-full max-w-[1500px] grid-cols-2 justify-items-center gap-5 sm:gap-6 md:grid-cols-3 xl:grid-cols-7 xl:gap-4">
@@ -162,6 +166,7 @@ export function ManagerDashboardActions({
           href={hrefOverrides?.[key] ?? card.href}
           title={titleOverrides?.[key] ?? card.title}
           count={key === "orders" ? pendingOrderCount ?? 0 : undefined}
+          onClick={onAction ? (event) => { event.preventDefault(); onAction(key); } : undefined}
         />
       ))}
     </nav>

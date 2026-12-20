@@ -26,3 +26,7 @@ The demo UI keeps products, suppliers, cart, and sales in React state. A visitor
 - The first deployment exposed a demo-only CSP hydration issue. It was corrected in commit `5c9bfdb` and the browser checks passed against the replacement deployment.
 
 The frontend demonstration uses existing dashboard backdrop, Manager welcome, POS product card, and cart components. It does not reproduce every existing screen or operation yet. Do not describe it as a complete replica of the production app without further UI review.
+
+## Manager dashboard parity update
+
+The Manager home now uses the same `gc-manager-dashboard-page` and shell layout, `ManagerWelcomePanel`, and `ManagerDashboardActions` component as the main application. All seven existing action cards retain their names, icons, colour treatments, sizes, order, and responsive grid. The demo adds only a compact Live Demo menu in the account-control position. Each action card opens a simulated browser-only view; the original Manager page and its production links are unchanged. The custom demo horizontal navigation and KPI tiles are absent from the Manager home.
