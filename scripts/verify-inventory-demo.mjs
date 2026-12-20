@@ -8,13 +8,15 @@ try {
     const requests = []; const errors = [];
     page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/demo`, { waitUntil: 'networkidle', timeout: 90000 });
+    await page.goto(`${origin}/demo`, { waitUntil: 'domcontentloaded', timeout: 90000 });
     await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Manage Inventory' }).click();
     await page.getByRole('button', { name: 'Block View' }).waitFor();
     if (await page.getByRole('group', { name: 'Inventory sections' }).getByRole('button').count() !== 5) throw Error(`${size}: expected five tabs`);
     await page.getByRole('button', { name: 'Flower', exact: true }).click();
     await page.getByRole('button', { name: /Sativa/ }).first().click();
     await page.getByRole('button', { name: /Indoor/ }).first().click();
+    await page.waitForFunction(() => { const image = document.querySelector('article img'); return image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0; });
+    await page.waitForTimeout(1200);
     await page.screenshot({ path: `artifacts/demo-inventory-${size}.png`, fullPage: true });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (overflow > 2 || errors.length || requests.length) throw Error(`${size}: ${JSON.stringify({ overflow, errors, requests })}`);

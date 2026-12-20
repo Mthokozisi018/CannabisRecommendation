@@ -4,7 +4,7 @@ const browser = await chromium.launch(); const page = await browser.newPage(); c
 page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
 page.on('pageerror', error => errors.push(error.message));
 try {
-  await page.goto(`${origin}/demo`, { waitUntil: 'networkidle', timeout: 90000 });
+  await page.goto(`${origin}/demo`, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Manage Inventory' }).click();
   await page.getByRole('button', { name: 'Barcode Management' }).click();
   await page.getByRole('button', { name: 'Test Scanner' }).click();

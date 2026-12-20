@@ -5,7 +5,7 @@ const requests = []; const errors = [];
 page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
 page.on('pageerror', error => errors.push(error.message));
 try {
-  await page.goto(`${origin}/demo`, { waitUntil: 'networkidle', timeout: 90000 });
+  await page.goto(`${origin}/demo`, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Manage Inventory' }).click();
   await page.getByRole('button', { name: 'Flower', exact: true }).click();
   await page.getByRole('button', { name: /Sativa/ }).first().click();
@@ -35,11 +35,17 @@ try {
   await review.getByRole('button', { name: 'Confirm Stock Count' }).click();
   await review.waitFor({ state: 'hidden' });
   await page.getByRole('link', { name: 'Stock Taking History' }).click();
+  if (await page.getByText('No stock takes found').isVisible()) throw Error('Recorded count missing from history');
   const downloadPromise = page.waitForEvent('download');
   await page.getByText('Export History').click();
   await page.getByRole('link', { name: 'CSV' }).click();
   const download = await downloadPromise;
   if (!download.suggestedFilename().endsWith('.csv')) throw Error('CSV export');
+  for (const [label, extension] of [['Excel', '.xlsx'], ['PDF', '.pdf']]) {
+    const next = page.waitForEvent('download');
+    await page.getByRole('link', { name: label }).click();
+    if (!(await next).suggestedFilename().endsWith(extension)) throw Error(`${label} export`);
+  }
   if (errors.length || requests.length) throw Error(JSON.stringify({ errors, requests }));
   console.log('packaging, transfer, count, history export passed');
 } finally { await browser.close(); }

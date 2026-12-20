@@ -5,7 +5,7 @@ const requests = []; const errors = [];
 page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
 page.on('pageerror', error => errors.push(error.message));
 try {
-  await page.goto(`${origin}/demo`, { waitUntil: 'networkidle', timeout: 90000 });
+  await page.goto(`${origin}/demo`, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Manage Inventory' }).click();
   await page.getByRole('button', { name: 'Flower', exact: true }).click();
   await page.getByRole('button', { name: /Sativa/ }).first().click();
