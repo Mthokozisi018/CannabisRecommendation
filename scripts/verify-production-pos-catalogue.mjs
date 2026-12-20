@@ -8,7 +8,12 @@ try {
   const requests = [];
   page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
   await page.goto(`${origin.replace(/\/$/, '')}/demo`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
   await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Serve Customers' }).click();
+  if (!(await page.getByRole('button', { name: 'Back to Dashboard' }).count())) {
+    await page.waitForTimeout(300);
+    await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Serve Customers' }).click();
+  }
   await page.getByRole('button', { name: 'Back to Dashboard' }).waitFor();
   if (!(await page.getByRole('button', { name: 'QR Code', exact: true }).isVisible())) throw new Error('Production QR Code control missing');
   await page.getByRole('button', { name: 'QR Code', exact: true }).click();
