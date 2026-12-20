@@ -16,7 +16,7 @@ import { SupplierCustomerShareModal } from "@/components/manager/SupplierCustome
 import type {
   PageResult, QuantityGroup, SupplierFilterOptions, SupplierOverview, SupplierPaymentDetail, SupplierPaymentRow,
   SupplierReceivedRow, SupplierRemainingRow, SupplierSoldRow, SupplierTab, SupplierTabRow,
-  TabFilters
+  TabFilters, CustomerShareFilters, CustomerShareResult
 } from "@/lib/manager/supplier-dashboard";
 import type { SupplierSummary } from "@/lib/manager/suppliers";
 import styles from "./SupplierManagement.module.css";
@@ -62,16 +62,31 @@ function Status({ value }: { value: string }) {
   return <span className={`whitespace-nowrap rounded-full border px-2 py-1 text-xs font-bold ${tone}`}>{value}</span>;
 }
 
-export function SupplierDashboard({ supplierId, supplyType, initialOverview, options, initialTab }: {
+export type DemoSupplierDashboardAdapter = {
+  onBack: () => void;
+  overview: () => SupplierOverview;
+  getTab: (tab: SupplierTab, filters: TabFilters) => PageResult<SupplierTabRow>;
+  getOpenSales: () => SupplierSoldRow[];
+  getSalePayments: (rowId: string) => SupplierPaymentDetail[];
+  getProfile: () => SupplierSummary;
+  recordPayment: (input: { supplierId: string; allocationIds: string[]; amount: number; paymentDate: string; method: string; reference: string; notes: string; requestId: string }) => SupplierOverview;
+  customerShare: (filters: CustomerShareFilters) => CustomerShareResult;
+  exportStatement: (format: "pdf" | "xlsx" | "csv", start: string, end: string) => Promise<void>;
+  save: (formData: FormData) => { ok: boolean; message: string };
+  delete: (id: string) => { ok: boolean; message: string };
+};
+export function SupplierDashboard({ supplierId, supplyType, initialOverview, options, initialTab, demo }: {
   supplierId: string; supplyType: string; initialOverview: SupplierOverview; options: SupplierFilterOptions;
-  initialTab: PageResult<SupplierTabRow>;
+  initialTab: PageResult<SupplierTabRow>; demo?: DemoSupplierDashboardAdapter;
 }) {
   const router = useRouter();
-  const [overview, setOverview] = useState(initialOverview);
+  const [serverOverview, setOverview] = useState(initialOverview);
+  const overview = demo ? demo.overview() : serverOverview;
   const [editing, setEditing] = useState<SupplierSummary | null>(null);
   const [tab, setTab] = useState<SupplierTab>("sold");
-  const [result, setResult] = useState(initialTab);
+  const [serverResult, setResult] = useState(initialTab);
   const [filters, setFilters] = useState<TabFilters>(emptyFilters);
+  const result = demo ? demo.getTab(tab, filters) : serverResult;
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [loading, startLoading] = useTransition();
   const [error, setError] = useState("");
@@ -99,6 +114,7 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
     return () => window.clearTimeout(timeout);
   }, [filters.search]);
   useEffect(() => {
+    if (demo) return;
     if (!mounted.current) { mounted.current = true; return; }
     const current = ++request.current;
     startLoading(async () => {
@@ -107,11 +123,12 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
       if (response.ok) { setResult(response.result); setError(""); }
       else setError(response.message);
     });
-  }, [supplierId, tab, filters, debouncedSearch]);
+  }, [supplierId, tab, filters, debouncedSearch, demo]);
   function setFilter<K extends keyof TabFilters>(key: K, value: TabFilters[K]) {
     setFilters(previous => ({ ...previous, [key]: value, page: 1 }));
   }
   function retry() {
+    if (demo) return;
     startLoading(async () => {
       const response = await loadSupplierTabAction(supplierId, tab, { ...filters, search: debouncedSearch });
       if (response.ok) { setResult(response.result); setError(""); }
@@ -121,7 +138,7 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
   async function loadOpenSales() {
     setPaymentLoading(true); setPaymentLoadError("");
     try {
-      const response = await loadSupplierOutstandingSalesAction(supplierId);
+      const response = demo ? { ok: true as const, rows: demo.getOpenSales() } : await loadSupplierOutstandingSalesAction(supplierId);
       if (response.ok) setPaymentRows(response.rows);
       else setPaymentLoadError(response.message);
     } catch { setPaymentLoadError("Outstanding sales could not be loaded. Please retry."); }
@@ -138,7 +155,7 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
   async function showSalePayments(row: SupplierSoldRow) {
     setPaymentDetails([]); setPaymentDetailsSale(row); setPaymentDetailsLoading(true); setPaymentDetailsError("");
     try {
-      const response = await loadSupplierSalePaymentsAction(supplierId,row.id);
+      const response = demo ? { ok: true as const, payments: demo.getSalePayments(row.id) } : await loadSupplierSalePaymentsAction(supplierId,row.id);
       if (response.ok) setPaymentDetails(response.payments);
       else setPaymentDetailsError(response.message);
     } catch { setPaymentDetailsError("Payment details could not be loaded."); }
@@ -152,6 +169,7 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
     setPaymentDetailsSale(undefined); setPaymentDetailsLoading(false); setPaymentDetailsError("");
   }
   function openEditor() {
+    if (demo) { setEditing(demo.getProfile()); return; }
     startEdit(async () => {
       const response = await loadManagerSupplierProfile(supplierId);
       if (response.ok) setEditing(response.supplier);
@@ -172,7 +190,7 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
   return <main className={styles.page}>
     <div className={styles.shell}>
       <header className={styles.hero}>
-        <Link href="/dashboard/manager/suppliers" className={`${styles.heroButton} self-start text-sm`}><ArrowLeft size={16} /> Back to Supply Management</Link>
+        {demo ? <button type="button" onClick={demo.onBack} className={`${styles.heroButton} self-start text-sm`}><ArrowLeft size={16} /> Back to Supply Management</button> : <Link href="/dashboard/manager/suppliers" className={`${styles.heroButton} self-start text-sm`}><ArrowLeft size={16} /> Back to Supply Management</Link>}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className={styles.supplierInfo}>
             <h1 className={`${styles.supplierName} text-3xl font-black text-white`}>{overview.supplier.name}</h1>
@@ -228,16 +246,16 @@ export function SupplierDashboard({ supplierId, supplyType, initialOverview, opt
         </div>
         <div className="mt-4 flex items-center justify-between text-sm text-white/70"><span>{result.total} records</span><div className="flex items-center gap-2"><button aria-label="Previous page" disabled={filters.page<=1 || loading} onClick={() => setFilters(previous => ({...previous,page:previous.page-1}))} className="rounded border border-white/25 p-2 disabled:opacity-40"><ChevronLeft size={18} /></button><span>Page {filters.page} of {pages}</span><button aria-label="Next page" disabled={filters.page>=pages || loading} onClick={() => setFilters(previous => ({...previous,page:previous.page+1}))} className="rounded border border-white/25 p-2 disabled:opacity-40"><ChevronRight size={18} /></button></div></div>
       </section>
-      <section id="statement" className="mt-5 rounded-2xl border border-emerald-300/30 bg-[#06170f]/90 p-5"><h2 className="text-lg font-bold">Export Supplier Statement</h2><p className="mb-3 text-sm text-white/60">Choose a date range and download this supplier’s statement.</p><div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">From<input type="date" value={statementStart} onChange={event => setStatementStart(event.target.value)} className="rounded border border-white/30 bg-[#092018] p-2" /></label><label className="grid gap-1 text-sm">To<input type="date" value={statementEnd} onChange={event => setStatementEnd(event.target.value)} className="rounded border border-white/30 bg-[#092018] p-2" /></label>{(["pdf","xlsx","csv"] as const).map(format => <a key={format} aria-disabled={!statementValid} onClick={event => { if (!statementValid) event.preventDefault(); }} href={`/api/manager/suppliers/${supplierId}/statement?format=${format}&startDate=${statementStart}&endDate=${statementEnd}`} className="rounded-lg border border-lime-300/40 px-4 py-2 font-bold uppercase hover:bg-emerald-700/30">{format==="xlsx"?"Excel":format}</a>)}</div></section>
+      <section id="statement" className="mt-5 rounded-2xl border border-emerald-300/30 bg-[#06170f]/90 p-5"><h2 className="text-lg font-bold">Export Supplier Statement</h2><p className="mb-3 text-sm text-white/60">Choose a date range and download this supplier’s statement.</p><div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-sm">From<input type="date" value={statementStart} onChange={event => setStatementStart(event.target.value)} className="rounded border border-white/30 bg-[#092018] p-2" /></label><label className="grid gap-1 text-sm">To<input type="date" value={statementEnd} onChange={event => setStatementEnd(event.target.value)} className="rounded border border-white/30 bg-[#092018] p-2" /></label>{(["pdf","xlsx","csv"] as const).map(format => demo ? <button key={format} type="button" disabled={!statementValid} onClick={() => void demo.exportStatement(format, statementStart, statementEnd)} className="rounded-lg border border-lime-300/40 px-4 py-2 font-bold uppercase hover:bg-emerald-700/30 disabled:opacity-40">{format==="xlsx"?"Excel":format}</button> : <a key={format} aria-disabled={!statementValid} onClick={event => { if (!statementValid) event.preventDefault(); }} href={`/api/manager/suppliers/${supplierId}/statement?format=${format}&startDate=${statementStart}&endDate=${statementEnd}`} className="rounded-lg border border-lime-300/40 px-4 py-2 font-bold uppercase hover:bg-emerald-700/30">{format==="xlsx"?"Excel":format}</a>)}</div></section>
       </div>
     </div>
     {detail && <div className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4"><div role="dialog" aria-modal="true" aria-label="Supplier record details" className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-300/45 bg-[#081a10] p-5 shadow-2xl"><div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-bold">Record Details</h2><button onClick={() => setDetail(null)} aria-label="Close details"><X /></button></div><dl className="grid grid-cols-2 gap-3 text-sm">{Object.entries(detail).filter(([key]) => !["id","image_url","product_id","sale_item_id"].includes(key)).map(([key,value]) => <div key={key} className="rounded-lg border border-white/10 bg-white/5 p-2"><dt className="text-xs capitalize text-white/55">{key.replaceAll("_"," ")}</dt><dd className="mt-1 break-words font-bold">{value==null?"—":String(value)}</dd></div>)}</dl></div></div>}
     {paymentMode && <SupplierPaymentModal key={`${paymentMode}-${paymentRows.map(row=>row.id).join(",")}`} supplierId={supplierId} supplierName={overview.supplier.name}
       mode={paymentMode} rows={paymentRows} loading={paymentLoading} loadError={paymentLoadError}
-      onRetry={() => void loadOpenSales()} onClose={() => setPaymentMode(null)} onRecorded={recordedPayment} />}
+      onRetry={() => void loadOpenSales()} onClose={() => setPaymentMode(null)} onRecorded={recordedPayment} demoRecord={demo?.recordPayment} />}
     {paymentDetails && <SupplierPaymentDetailsModal sale={paymentDetailsSale} payments={paymentDetails}
       loading={paymentDetailsLoading} error={paymentDetailsError} onClose={() => setPaymentDetails(null)} />}
-    {customerShareOpen && <SupplierCustomerShareModal supplierId={supplierId} supplierName={overview.supplier.name} onClose={() => { setCustomerShareOpen(false); requestAnimationFrame(() => customerShareButton.current?.focus()); }} />}
-    {editing && <SupplierEditor supplier={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} onDeleted={() => { setEditing(null); router.push("/dashboard/manager/suppliers?deleted=1" as never); router.refresh(); }} />}
+    {customerShareOpen && <SupplierCustomerShareModal supplierId={supplierId} supplierName={overview.supplier.name} demoLoader={demo?.customerShare} onClose={() => { setCustomerShareOpen(false); requestAnimationFrame(() => customerShareButton.current?.focus()); }} />}
+    {editing && <SupplierEditor supplier={editing} onClose={() => setEditing(null)} demoSave={demo?.save} demoDelete={demo?.delete} demoSupplyType={supplyType} onSaved={() => { setEditing(null); if (!demo) router.refresh(); }} onDeleted={() => { setEditing(null); if (demo) demo.onBack(); else { router.push("/dashboard/manager/suppliers?deleted=1" as never); router.refresh(); } }} />}
   </main>;
 }

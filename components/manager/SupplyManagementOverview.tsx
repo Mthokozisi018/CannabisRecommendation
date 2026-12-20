@@ -50,7 +50,7 @@ function HeaderFilter({ label, value, options, open, onToggle, detail }: {
   </button>;
 }
 
-export function SupplyManagementOverview({ initialResult, onViewSupplier }: { initialResult: SupplyOverviewResult; onViewSupplier: (id: string) => void }) {
+export function SupplyManagementOverview({ initialResult, onViewSupplier, demoLoader }: { initialResult: SupplyOverviewResult; onViewSupplier: (id: string) => void; demoLoader?: (filters: OverviewFilters) => SupplyOverviewResult }) {
   const [result, setResult] = useState(initialResult);
   const [filters, setFilters] = useState(initialResult.filters);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -68,13 +68,13 @@ export function SupplyManagementOverview({ initialResult, onViewSupplier }: { in
     currentFilters.current = next; setFilters(next); setError(""); setExpandedId(null);
     startTransition(async () => {
       try {
-        const response = await refreshSupplyOverview(next);
+        const response = demoLoader ? { ok: true as const, result: demoLoader(next) } : await refreshSupplyOverview(next);
         if (request !== sequence.current) return;
         if (!response.ok) { setError(response.message); setFilters(appliedFilters.current); currentFilters.current = appliedFilters.current; return; }
         setResult(response.result); setFilters(response.result.filters); currentFilters.current = response.result.filters; appliedFilters.current = response.result.filters;
       } catch { if (request === sequence.current) { setError("Supply overview could not be loaded. Please retry."); setFilters(appliedFilters.current); currentFilters.current = appliedFilters.current; } }
     });
-  }, []);
+  }, [demoLoader]);
   useEffect(() => {
     if (!openMenu) return;
     const closeOutside = (event: MouseEvent) => {

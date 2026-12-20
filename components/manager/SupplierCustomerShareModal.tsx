@@ -9,8 +9,9 @@ const emptyFilters: CustomerShareFilters = { search: "", category: "", page: 1 }
 const emptyResult: CustomerShareResult = { rows: [], total: 0, categories: [], unattributed_count: 0, excluded_partial_count: 0 };
 const control = "min-h-10 rounded-lg border border-emerald-300/25 bg-[#0a2016] px-3 py-2 text-sm text-white outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20";
 
-export function SupplierCustomerShareModal({ supplierId, supplierName, onClose }: {
+export function SupplierCustomerShareModal({ supplierId, supplierName, onClose, demoLoader }: {
   supplierId: string; supplierName: string; onClose: () => void;
+  demoLoader?: (filters: CustomerShareFilters) => CustomerShareResult;
 }) {
   const [filters, setFilters] = useState<CustomerShareFilters>(emptyFilters);
   const [result, setResult] = useState<CustomerShareResult>(emptyResult);
@@ -35,14 +36,14 @@ export function SupplierCustomerShareModal({ supplierId, supplierName, onClose }
     const sequence = ++request.current;
     const timer = window.setTimeout(async () => {
       setLoading(true); setError("");
-      const response = await loadSupplierCustomerShareAction(supplierId, filters);
+      const response = demoLoader ? { ok: true as const, result: demoLoader(filters) } : await loadSupplierCustomerShareAction(supplierId, filters);
       if (sequence !== request.current) return;
       if (response.ok) setResult(response.result);
       else setError(response.message);
       setLoading(false);
     }, retry === 0 ? 200 : 0);
     return () => { window.clearTimeout(timer); request.current += 1; };
-  }, [supplierId, filters, retry, invalidRange]);
+  }, [supplierId, filters, retry, invalidRange, demoLoader]);
 
   function change(patch: Partial<CustomerShareFilters>) {
     setFilters(previous => ({ ...previous, ...patch, page: patch.page ?? 1 }));

@@ -7,14 +7,21 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Plus, Search, Store } from "lucide-react";
 import { searchSupplierDirectoryAction } from "@/app/dashboard/manager/suppliers/management-actions";
 import { SupplyManagementOverview } from "@/components/manager/SupplyManagementOverview";
-import type { PageResult, SupplierDirectoryRow } from "@/lib/manager/supplier-dashboard";
+import type { DirectoryFilters, PageResult, SupplierDirectoryRow } from "@/lib/manager/supplier-dashboard";
 import type { SupplyOverviewResult } from "@/lib/manager/supply-overview";
 import styles from "./SupplierManagement.module.css";
 
 const SupplierEditor = dynamic(() => import("@/components/manager/SupplierManagement").then(module => module.SupplierEditor), { ssr: false });
 
-export function SupplierDirectory({ initialResult, initialReport, initialNotice = "", canRequestSupply }: {
-  initialResult: PageResult<SupplierDirectoryRow>; initialReport: SupplyOverviewResult; initialNotice?: string; canRequestSupply: boolean
+export type DemoSupplierDirectoryAdapter = {
+  search: (filters: DirectoryFilters) => PageResult<SupplierDirectoryRow>;
+  overview: (filters: SupplyOverviewResult["filters"]) => SupplyOverviewResult;
+  onBack: () => void; onView: (id: string) => void;
+  save: (formData: FormData) => { ok: boolean; message: string };
+  controls: React.ReactNode;
+};
+export function SupplierDirectory({ initialResult, initialReport, initialNotice = "", canRequestSupply, demo }: {
+  initialResult: PageResult<SupplierDirectoryRow>; initialReport: SupplyOverviewResult; initialNotice?: string; canRequestSupply: boolean; demo?: DemoSupplierDirectoryAdapter
 }) {
   const router = useRouter();
   const [result, setResult] = useState(initialResult);
@@ -37,20 +44,16 @@ export function SupplierDirectory({ initialResult, initialReport, initialNotice 
     if (!mounted.current) { mounted.current = true; return; }
     const current = ++request.current;
     startLoading(async () => {
-      const response = await searchSupplierDirectoryAction({
-        search: debouncedSearch, supplyType, sort, page, pageSize: 25
-      });
+      const response = demo ? { ok: true as const, result: demo.search({ search: debouncedSearch, supplyType: supplyType as DirectoryFilters["supplyType"], sort, page, pageSize: 25 }) } : await searchSupplierDirectoryAction({ search: debouncedSearch, supplyType, sort, page, pageSize: 25 });
       if (current !== request.current) return;
       if (response.ok) { setResult(response.result); setNotice(""); setNoticeIsError(false); }
       else { setNotice(response.message); setNoticeIsError(true); }
     });
-  }, [debouncedSearch, supplyType, sort, page]);
+  }, [debouncedSearch, supplyType, sort, page, demo]);
   const pages = Math.max(1, Math.ceil(result.total / 25));
   function retry() {
     startLoading(async () => {
-      const response = await searchSupplierDirectoryAction({
-        search: debouncedSearch, supplyType, sort, page, pageSize: 25
-      });
+      const response = demo ? { ok: true as const, result: demo.search({ search: debouncedSearch, supplyType: supplyType as DirectoryFilters["supplyType"], sort, page, pageSize: 25 }) } : await searchSupplierDirectoryAction({ search: debouncedSearch, supplyType, sort, page, pageSize: 25 });
       if (response.ok) { setResult(response.result); setNotice(""); setNoticeIsError(false); }
       else { setNotice(response.message); setNoticeIsError(true); }
     });
@@ -59,7 +62,7 @@ export function SupplierDirectory({ initialResult, initialReport, initialNotice 
     <div className={styles.shell}>
       <section className={`${styles.hero} ${styles.intro}`}>
         <div className={styles.introControls}>
-          <Link href="/dashboard/manager" className={styles.heroButton}><ArrowLeft size={16} /> Back</Link>
+          {demo ? <button type="button" onClick={demo.onBack} className={styles.heroButton}><ArrowLeft size={16} /> Back</button> : <Link href="/dashboard/manager" className={styles.heroButton}><ArrowLeft size={16} /> Back</Link>}
           <div className={styles.supplyActions}>
             {canRequestSupply && <>
               <Link href="/dashboard/manager/suppliers/requests" className={styles.heroButton}><Clock3 size={18} /> View Supply Requests</Link>
@@ -88,16 +91,17 @@ export function SupplierDirectory({ initialResult, initialReport, initialNotice 
           {loading ? Array.from({ length: 3 }, (_, index) => <div key={index} className={styles.supplierCard}><div className="h-6 w-full animate-pulse rounded bg-emerald-100/10" /></div>) :
             result.rows.map(supplier => <article key={supplier.id} className={styles.supplierCard}>
               <h3 title={supplier.name} className="min-w-0 truncate text-sm font-bold">{supplier.name}</h3>
-              <Link href={`/dashboard/manager/suppliers/${supplier.id}` as never} className={styles.manageButton}><Store size={14} className="shrink-0" /> View Supply Management</Link>
+              {demo ? <button type="button" onClick={() => demo.onView(supplier.id)} className={styles.manageButton}><Store size={14} className="shrink-0" /> View Supply Management</button> : <Link href={`/dashboard/manager/suppliers/${supplier.id}` as never} className={styles.manageButton}><Store size={14} className="shrink-0" /> View Supply Management</Link>}
             </article>)}
           {!loading && !result.rows.length && <p className="p-4 text-sm text-white/65">No suppliers match these filters.</p>}
         </div>
         <div className="mt-4 flex items-center justify-between gap-3 text-sm text-white/70"><span>Showing {result.rows.length ? (page-1)*25+1 : 0}–{Math.min(page*25,result.total)} of {result.total}</span><div className="flex items-center gap-2"><button aria-label="Previous page" disabled={page<=1 || loading} onClick={() => setPage(page-1)} className="rounded border border-white/25 p-2 disabled:opacity-40"><ChevronLeft size={18} /></button><span>Page {page} of {pages}</span><button aria-label="Next page" disabled={page>=pages || loading} onClick={() => setPage(page+1)} className="rounded border border-white/25 p-2 disabled:opacity-40"><ChevronRight size={18} /></button></div></div>
       </section>
       <section className={`${styles.glassPanel} mt-5 p-4 sm:p-6`} aria-label="Supply Management Overview">
-        <SupplyManagementOverview initialResult={initialReport} onViewSupplier={id => router.push(`/dashboard/manager/suppliers/${id}` as never)} />
+        <SupplyManagementOverview initialResult={initialReport} onViewSupplier={id => demo ? demo.onView(id) : router.push(`/dashboard/manager/suppliers/${id}` as never)} demoLoader={demo?.overview} />
       </section></div>
     </div>
-    {editorOpen && <SupplierEditor supplier={null} onClose={() => setEditorOpen(false)} onSaved={message => { setEditorOpen(false); setNotice(message); setNoticeIsError(false); retry(); router.refresh(); }} />}
+    {editorOpen && <SupplierEditor supplier={null} onClose={() => setEditorOpen(false)} demoSave={demo?.save} onSaved={message => { setEditorOpen(false); setNotice(message); setNoticeIsError(false); retry(); if (!demo) router.refresh(); }} />}
+    {demo?.controls}
   </main>;
 }

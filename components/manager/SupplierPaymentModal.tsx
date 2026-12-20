@@ -30,10 +30,11 @@ function paymentAllocationPreview(rows: SupplierSoldRow[], amountCents: number) 
 }
 
 export function SupplierPaymentModal({ supplierId, supplierName, mode, rows, loading, loadError,
-  onRetry, onClose, onRecorded }: {
+  onRetry, onClose, onRecorded, demoRecord }: {
   supplierId: string; supplierName: string; mode: "individual" | "bulk"; rows: SupplierSoldRow[];
   loading: boolean; loadError: string; onRetry: () => void; onClose: () => void;
   onRecorded: (overview: SupplierOverview) => void;
+  demoRecord?: (input: { supplierId: string; allocationIds: string[]; amount: number; paymentDate: string; method: string; reference: string; notes: string; requestId: string }) => SupplierOverview;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>(mode === "individual" ? rows.map(row => row.id) : []);
   const [amount, setAmount] = useState(mode === "individual" && rows[0]
@@ -66,10 +67,11 @@ export function SupplierPaymentModal({ supplierId, supplierName, mode, rows, loa
     if (!valid || submitting.current) return;
     submitting.current=true; setPending(true); setError("");
     try {
-      const response = await recordSupplierSalesPaymentAction({
+      const payload = {
         supplierId, allocationIds: selected.map(row => row.id), amount: amountCents/100,
         paymentDate: date, method, reference, notes, requestId
-      });
+      };
+      const response = demoRecord ? { ok: true as const, overview: demoRecord(payload) } : await recordSupplierSalesPaymentAction(payload);
       if (response.ok) onRecorded(response.overview);
       else setError(response.message);
     } catch { setError("Payment could not be recorded. Please retry."); }

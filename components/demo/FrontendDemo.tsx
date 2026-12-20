@@ -1,11 +1,14 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Boxes, Crown, RotateCcw, ShoppingCart } from "lucide-react";
 import { DashboardBackdrop } from "@/components/DashboardBackdrop";
 import { ManagerWelcomePanel } from "@/components/manager/ManagerWelcomePanel";
 import { ManagerDashboardActions } from "@/components/manager/ManagerDashboardActions";
 import { ManagerSalesOverviewUI } from "@/components/manager/ManagerSalesOverviewUI";
+import { SupplierDirectory } from "@/components/manager/SupplierDirectory";
+import { SupplierDashboard } from "@/components/manager/SupplierDashboard";
+import { SupplierScene } from "@/components/manager/SupplierScene";
 import { DemoFranchiseHome } from "@/components/demo/DemoFranchiseHome";
 import { ReceptionistPOS } from "@/components/receptionist/pos/ReceptionistPOS";
 import type { CartItem, SelectedPOSCustomer } from "@/components/receptionist/pos/pos-types";
@@ -18,16 +21,23 @@ import { baselineProducts, baselineReceipts, baselineSales, baselineSuppliers, t
 import { buildDemoCustomerOverview, buildDemoSalesReport, demoRevenueToday, demoSalesFilters } from "@/lib/demo/sales-report";
 import { buildManagerSalesReportDefinition } from "@/lib/manager/sales-report-definition";
 import { renderGreenChoiceReportCore } from "@/lib/pdf/report-template-core";
+import { allSoldRows, demoCustomerShare, demoPaymentDetails, demoSupplierDirectory, demoSupplierOptions, demoSupplierOverview, demoSupplierTab, demoSupplyOverview, initialDemoSupplierLedger } from "@/lib/demo/supplier-data";
+import { exportDemoSupplierStatement } from "@/lib/demo/supplier-statement";
+import type { SupplierSummary } from "@/lib/manager/suppliers";
+import type { OverviewFilters } from "@/lib/manager/supply-overview";
+import type { DirectoryFilters, TabFilters } from "@/lib/manager/supplier-dashboard";
 
 type Role = "Manager" | "Receptionist" | "Franchise Admin";
 type Section = "overview" | "inventory" | "suppliers" | "sales" | "pos" | "stores" | "add-stock" | "staff" | "orders";
 const money = (amount: number) => new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR" }).format(amount);
 
-export function FrontendDemo() {
+export function FrontendDemo({ initialSupplierId }: { initialSupplierId?: string } = {}) {
   const [role, setRole] = useState<Role>("Manager");
-  const [section, setSection] = useState<Section>("overview");
+  const [section, setSection] = useState<Section>(initialSupplierId ? "suppliers" : "overview");
   const [products, setProducts] = useState(() => baselineProducts.map((item) => ({ ...item })));
   const [suppliers, setSuppliers] = useState(() => baselineSuppliers.map((item) => ({ ...item })));
+  const [supplierLedger, setSupplierLedger] = useState(() => initialDemoSupplierLedger(baselineProducts, baselineReceipts));
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(initialSupplierId ?? null);
   const [sales, setSales] = useState<DemoSale[]>(() => baselineSales.map((item) => ({ ...item })));
   const [receipts, setReceipts] = useState<POSReceipt[]>(() => baselineReceipts.map((item) => ({ ...item })));
   const [customers, setCustomers] = useState<SelectedPOSCustomer[]>([{ id: "demo-customer-1", firstName: "Demo", surname: "Customer", fullName: "Demo Customer", phoneNumber: "082 000 0000" }]);
@@ -45,9 +55,32 @@ export function FrontendDemo() {
   const salesToday = demoRevenueToday(receipts);
   const managerHome = role === "Manager" && section === "overview";
 
+  useEffect(() => {
+    const onPopState = () => {
+      const match = /^\/demo\/suppliers\/([^/]+)$/.exec(window.location.pathname);
+      setSelectedSupplierId(match ? decodeURIComponent(match[1]) : null);
+      setSection("suppliers");
+      setRole("Manager");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  function openSupplier(id: string) {
+    window.history.pushState({}, "", `/demo/suppliers/${encodeURIComponent(id)}`);
+    setSelectedSupplierId(id);
+  }
+  function closeSupplier() {
+    window.history.pushState({}, "", "/demo");
+    setSelectedSupplierId(null);
+  }
+
   function reset() {
+    window.history.replaceState({}, "", "/demo");
     setProducts(baselineProducts.map((item) => ({ ...item })));
     setSuppliers(baselineSuppliers.map((item) => ({ ...item })));
+    setSupplierLedger(initialDemoSupplierLedger(baselineProducts, baselineReceipts));
+    setSelectedSupplierId(null);
     setSales(baselineSales.map((item) => ({ ...item })));
     setReceipts(baselineReceipts.map((item) => ({ ...item })));
     setCustomers([{ id: "demo-customer-1", firstName: "Demo", surname: "Customer", fullName: "Demo Customer", phoneNumber: "082 000 0000" }]);
@@ -59,8 +92,10 @@ export function FrontendDemo() {
   }
 
   function chooseRole(value: Role) {
+    window.history.replaceState({}, "", "/demo");
     setRole(value);
     setSection(value === "Receptionist" ? "pos" : "overview");
+    setSelectedSupplierId(null);
     setNotice(`Exploring the ${value} experience.`);
   }
 
@@ -105,6 +140,52 @@ export function FrontendDemo() {
     return updated;
   }
 
+  function saveDemoSupplier(form: FormData) {
+    const name = String(form.get("name") || "").trim();
+    const contactPerson = String(form.get("contactPerson") || "").trim();
+    const phone = String(form.get("phone") || "").trim();
+    const email = String(form.get("email") || "").trim();
+    if (!name || !contactPerson || !phone || !email) return { ok: false, message: "Complete the supplier contact fields." };
+    const id = String(form.get("supplierId") || "") || `demo-supplier-${crypto.randomUUID()}`;
+    const prior = supplierLedger.suppliers.find((item) => item.profile.id === id);
+    const categories = JSON.parse(String(form.get("categories") || "[]")) as SupplierSummary["categories"];
+    const profile: SupplierSummary = { ...(prior?.profile ?? { id, address: null, description: null, logoUrl: null, logoPath: null, createdAt: new Date().toISOString(), deliveryCount: 0, totalSpent: 0, totalStockSupplied: 0, lastDeliveryAt: null, products: [] }),
+      id, name, contactPerson, phone, email, status: String(form.get("status")) === "inactive" ? "inactive" : "active",
+      streetAddress: String(form.get("streetAddress") || ""), suburb: String(form.get("suburb") || ""), city: String(form.get("city") || ""), postalCode: String(form.get("postalCode") || ""),
+      paymentTerms: prior?.profile.paymentTerms ?? null, minimumOrderAmount: prior?.profile.minimumOrderAmount ?? null, deliveryTimeDays: prior?.profile.deliveryTimeDays ?? null, notes: prior?.profile.notes ?? null,
+      categories: categories.map((item) => ({ id: item.id || crypto.randomUUID(), category: item.category, subcategory: item.subcategory })), updatedAt: new Date().toISOString() };
+    const supplyType = String(form.get("demoSupplyType")) === "Direct Purchase" ? "Direct Purchase" as const : "Consignment" as const;
+    setSupplierLedger((current) => ({ ...current, suppliers: prior ? current.suppliers.map((item) => item.profile.id === id ? { profile, supplyType } : item) : [...current.suppliers, { profile, supplyType }] }));
+    return { ok: true, message: prior ? "Demonstration supplier updated." : "Demonstration supplier registered." };
+  }
+
+  function deleteDemoSupplier(id: string) {
+    setSupplierLedger((current) => ({ ...current, suppliers: current.suppliers.map((item) => item.profile.id === id ? { ...item, profile: { ...item.profile, status: "inactive" } } : item) }));
+    return { ok: true, message: "Demonstration supplier removed from the directory." };
+  }
+
+  function recordDemoSupplierPayment(input: { supplierId: string; allocationIds: string[]; amount: number; paymentDate: string; method: string; reference: string; notes: string; requestId: string }) {
+    if (supplierLedger.payments.some((payment) => payment.id === input.requestId)) return demoSupplierOverview(supplierLedger, input.supplierId, products, receipts);
+    const currentRows = allSoldRows(supplierLedger, products, receipts).filter((row) => input.allocationIds.includes(row.id)).sort((a, b) => a.sold_at.localeCompare(b.sold_at));
+    let remaining = input.amount;
+    const allocations = { ...supplierLedger.allocations };
+    const usedIds: string[] = [];
+    for (const row of currentRows) {
+      const due = Math.max(0, row.net_liability - row.allocated_payment);
+      const applied = Math.min(remaining, due);
+      if (applied <= 0) continue;
+      allocations[row.id] = Math.round(((allocations[row.id] || 0) + applied) * 100) / 100;
+      remaining = Math.round((remaining - applied) * 100) / 100;
+      usedIds.push(row.id);
+    }
+    const paid = Math.round((input.amount - remaining) * 100) / 100;
+    if (!paid) return demoSupplierOverview(supplierLedger, input.supplierId, products, receipts);
+    const newPayment = { id: input.requestId, payment_date: input.paymentDate, created_at: new Date().toISOString(), amount: paid, payment_method: input.method, payment_reference: input.reference || null, notes: input.notes || null, remaining_balance: Math.max(0, Math.round((demoSupplierOverview(supplierLedger, input.supplierId, products, receipts).outstanding - paid) * 100) / 100), entry_kind: "payment" as const, reverses_payment_id: null, recorded_by: "Demo Manager", payment_status: "Paid", allocationIds: usedIds };
+    const updated = { ...supplierLedger, allocations, payments: [newPayment, ...supplierLedger.payments] };
+    setSupplierLedger(updated);
+    return demoSupplierOverview(updated, input.supplierId, products, receipts);
+  }
+
   const navigation: Array<[Section, string, typeof Boxes]> = role === "Receptionist"
     ? [["pos", "Serve Customers", ShoppingCart], ["sales", "Previous Transactions", BarChart3]]
     : role === "Franchise Admin"
@@ -120,6 +201,32 @@ export function FrontendDemo() {
         <a href="https://greenchoice-website.vercel.app/contact" className="inline-flex h-10 items-center rounded-lg border border-emerald-400/30 bg-[#050b08] px-3 text-xs font-bold text-white hover:border-emerald-300/75">Send Enquiry</a>
       </>} />
     </main>;
+  }
+
+  if (role === "Manager" && section === "suppliers") {
+    const directoryFilters: DirectoryFilters = { search: "", supplyType: "", sort: "asc", page: 1, pageSize: 25 };
+    const overviewFilters: OverviewFilters = { period: "all", supplier: "all", recordedBy: "all", category: "all", page: 1 };
+    const tabFilters: TabFilters = { search: "", category: "", packaging: "", supplyType: "", paymentStatus: "", page: 1, pageSize: 25 };
+    const selectedSupplier = supplierLedger.suppliers.find((item) => item.profile.id === selectedSupplierId);
+    const controls = <details className="fixed bottom-4 right-4 z-50 rounded-xl border border-lime-300/40 bg-black/85 text-white shadow-xl"><summary className="cursor-pointer list-none px-4 py-2 text-xs font-bold text-lime-300">Live Demo</summary><div className="absolute bottom-full right-0 mb-2 flex w-56 flex-col gap-2 rounded-xl border border-white/20 bg-[#07140d] p-3"><label htmlFor="demo-supplier-role">Switch Role</label><select id="demo-supplier-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded border border-white/25 bg-[#0b1b13] p-2"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="rounded border border-white/25 p-2 text-left">Reset Demo</button><a href="https://greenchoice-website.vercel.app/contact" className="rounded border border-white/25 p-2">Send Enquiry</a></div></details>;
+    if (selectedSupplier) {
+      const supplierId = selectedSupplier.profile.id;
+      const ownProducts = new Set(selectedSupplier.profile.products.map((item) => item.id));
+      return <><SupplierScene><SupplierDashboard supplierId={supplierId} supplyType={selectedSupplier.supplyType} initialOverview={demoSupplierOverview(supplierLedger, supplierId, products, receipts)} options={demoSupplierOptions(supplierLedger, supplierId, products)} initialTab={demoSupplierTab(supplierLedger, supplierId, "sold", tabFilters, products, receipts)} demo={{
+        onBack: closeSupplier, overview: () => demoSupplierOverview(supplierLedger, supplierId, products, receipts),
+        getTab: (tab, filters) => demoSupplierTab(supplierLedger, supplierId, tab, filters, products, receipts),
+        getOpenSales: () => allSoldRows(supplierLedger, products, receipts).filter((row) => row.supply_type === "consignment" && row.net_liability > row.allocated_payment && products.some((product) => ownProducts.has(product.id) && product.name === row.product_name && product.categoryName === row.category)),
+        getSalePayments: (rowId) => demoPaymentDetails(supplierLedger, rowId, allSoldRows(supplierLedger, products, receipts)),
+        getProfile: () => selectedSupplier.profile, recordPayment: recordDemoSupplierPayment,
+        customerShare: (filters) => demoCustomerShare(supplierLedger, supplierId, products, receipts, filters),
+        exportStatement: (format, start, end) => exportDemoSupplierStatement(supplierLedger, supplierId, products, receipts, format, start, end),
+        save: saveDemoSupplier, delete: deleteDemoSupplier
+      }} /></SupplierScene>{controls}</>;
+    }
+    return <><SupplierScene><SupplierDirectory initialResult={demoSupplierDirectory(supplierLedger, directoryFilters)} initialReport={demoSupplyOverview(supplierLedger, products, receipts, overviewFilters)} canRequestSupply={false} demo={{
+      search: (filters) => demoSupplierDirectory(supplierLedger, filters), overview: (filters) => demoSupplyOverview(supplierLedger, products, receipts, filters),
+      onBack: () => setSection("overview"), onView: openSupplier, save: saveDemoSupplier, controls
+    }} /></SupplierScene></>;
   }
 
   if (role === "Manager" && section === "sales") {
