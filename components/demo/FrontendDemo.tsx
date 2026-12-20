@@ -11,6 +11,7 @@ import type { CartItem, SelectedPOSCustomer } from "@/components/receptionist/po
 import type { POSReceipt } from "@/lib/pos-receipt";
 import type { POSPayment } from "@/lib/pos-payment";
 import franchiseStyles from "@/components/franchise/Franchise.module.css";
+import { categoryButtonOrder } from "@/lib/manager/options";
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
 import { baselineProducts, baselineReceipts, baselineSales, baselineSuppliers, type DemoSale } from "@/lib/demo/frontend-data";
 
@@ -106,20 +107,13 @@ export function FrontendDemo() {
       : [];
 
   if (section === "pos") {
-    const posCategories = categories.filter((name) => name !== "All").map((name) => ({ name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), count: products.filter((item) => item.categoryName === name).length }));
+    const posCategories = categories.filter((name) => name !== "All").map((name) => ({ name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), count: products.filter((item) => item.categoryName === name).length })).sort((a, b) => categoryButtonOrder(a.name) - categoryButtonOrder(b.name));
     return <main className="relative isolate min-h-screen text-white">
       <DashboardBackdrop variant="receptionist" />
-      <ReceptionistPOS products={products} categories={posCategories} profileLabel="Demo Receptionist" storeName="GreenChoice Demo Store" isDemo demoCustomers={customers} demoReceipts={receipts} onDemoRegisterCustomer={registerDemoCustomer} onDemoSale={completeDemoSale} onDemoAmendReceipt={amendDemoReceipt} />
-      <details className="fixed right-4 top-4 z-[90] rounded-full border border-lime-300/40 bg-black/80 text-white shadow-xl">
-        <summary className="cursor-pointer list-none px-4 py-3 text-xs font-black uppercase tracking-wider text-lime-300">Live Demo</summary>
-        <div className="absolute right-0 top-full mt-2 flex w-64 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d]/95 p-4 shadow-2xl">
-          <button onClick={() => setSection("overview")} className="rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold">Back to Dashboard</button>
-          <label className="text-sm font-semibold" htmlFor="demo-pos-role">Switch Role</label>
-          <select id="demo-pos-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select>
-          <button onClick={reset} className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold"><RotateCcw size={16} /> Reset Demo</button>
-          <a href="https://greenchoice-website.vercel.app/" className="rounded-lg bg-lime-400 px-3 py-2 text-center text-sm font-black text-[#081307]">Get GreenChoice</a>
-        </div>
-      </details>
+      <ReceptionistPOS products={products} categories={posCategories} profileLabel="Demo Receptionist" storeName="GreenChoice Demo Store" isDemo demoCustomers={customers} demoReceipts={receipts} onDemoRegisterCustomer={registerDemoCustomer} onDemoSale={completeDemoSale} onDemoAmendReceipt={amendDemoReceipt} onBackToDashboard={() => chooseRole("Manager")} headerActions={<>
+        <details className="relative z-50 text-white"><summary className="inline-flex h-10 cursor-pointer list-none items-center rounded-lg border border-emerald-400/30 bg-[#050b08] px-3 text-xs font-bold hover:border-emerald-300/75">Switch Role</summary><div className="absolute right-0 top-full mt-2 flex w-52 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d] p-3 shadow-2xl"><label className="text-xs font-semibold" htmlFor="demo-pos-role">Switch Role</label><select id="demo-pos-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold"><RotateCcw size={16} /> Reset Demo</button></div></details>
+        <a href="https://greenchoice-website.vercel.app/contact" className="inline-flex h-10 items-center rounded-lg border border-emerald-400/30 bg-[#050b08] px-3 text-xs font-bold text-white hover:border-emerald-300/75">Send Enquiry</a>
+      </>} />
     </main>;
   }
 

@@ -5,6 +5,7 @@ import type { DashboardAccountProfile } from "@/components/account/account-types
 import type { ReceptionistPOSCustomer } from "@/lib/receptionist/customers";
 import type { POSReceipt } from "@/lib/pos-receipt";
 import type { POSPayment } from "@/lib/pos-payment";
+import type { ReactNode } from "react";
 
 export type ReceptionistCheckoutAction = (input: CheckoutInput) => Promise<CheckoutResult>;
 
@@ -40,6 +41,8 @@ export type ReceptionistPOSProps = {
   saleOwnerId?: string;
   saleStoreId?: string;
   backToDashboardHref?: Route<string>;
+  onBackToDashboard?: () => void;
+  headerActions?: ReactNode;
   checkoutAction?: ReceptionistCheckoutAction;
   demoCustomers?: SelectedPOSCustomer[];
   demoReceipts?: POSReceipt[];

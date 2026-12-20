@@ -49,18 +49,9 @@ export function StaffCustomerOnboarding({ onRegistered, demo = false, onDemoRegi
   }
   function close() { if (!busy) clearDialog(); }
 
-  async function downloadDemoQR() {
-    const { toDataURL } = await import("qrcode");
-    const dataUrl = await toDataURL(`${window.location.origin}/demo`, { width: 320, margin: 2 });
-    const link = document.createElement("a");
-    link.href = dataUrl;
-    link.download = "greenchoice-demo-qr.png";
-    link.click();
-  }
-
   return <>
     <button type="button" onClick={open} className={buttonClass}><UserPlus aria-hidden size={18} />Register Customer</button>
-    {demo ? <button type="button" onClick={() => void downloadDemoQR()} className={buttonClass}>Download QR Code</button> : <StoreRegistrationQR buttonClassName={buttonClass} downloadLabel="Download QR Code" printLabel="Print QR Code" />}
+    <StoreRegistrationQR demoMode={demo} buttonClassName={buttonClass} downloadLabel="Download QR Code" printLabel="Print QR Code" />
     {notice && <p role="status" className="basis-full text-sm font-semibold text-[#79f2c1]">{notice}</p>}
     <dialog ref={dialog} aria-labelledby={titleId} onCancel={event => { if (busy) event.preventDefault(); else close(); }} className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl bg-[#f1f5f0] p-0 text-[#14251b] backdrop:bg-black/70" data-sentry-block>
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#c4cec6] bg-white p-4">
