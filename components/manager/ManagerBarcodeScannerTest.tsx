@@ -6,14 +6,14 @@ import { lookupManagerBarcodeAction } from "@/app/dashboard/manager/store/barcod
 
 type TestResult = Awaited<ReturnType<typeof lookupManagerBarcodeAction>>;
 
-export function ManagerBarcodeScannerTest() {
+export function ManagerBarcodeScannerTest({ demoLookup }: { demoLookup?: (barcode: string) => TestResult }) {
   const [result, setResult] = useState<TestResult | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function testBarcode(barcode: string) {
     setResult(null);
     setLoading(true);
-    try { setResult(await lookupManagerBarcodeAction(barcode)); }
+    try { setResult(demoLookup ? demoLookup(barcode) : await lookupManagerBarcodeAction(barcode)); }
     finally { setLoading(false); }
   }
 

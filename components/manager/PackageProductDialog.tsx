@@ -22,13 +22,14 @@ function sameFamily(a: ManagerInventoryProduct, b: ManagerInventoryProduct) {
     && packageFamilyName(a).toLocaleLowerCase() === packageFamilyName(b).toLocaleLowerCase();
 }
 
-export function PackageProductDialog({ product, products, configurations = [], locations, onClose, onSuccess }: {
+export function PackageProductDialog({ product, products, configurations = [], locations, onClose, onSuccess, demo }: {
   product: ManagerInventoryProduct;
   products: ManagerInventoryProduct[];
   configurations?: PackagingConfiguration[];
   locations: Record<string, StockLocation>;
   onClose: () => void;
   onSuccess: (message: string) => void;
+  demo?: { savePackage: (name: string, weightGrams: number) => PackagingConfiguration; convert: (input: { sourceProductId: string; targetPackageSize: number | null; packageCount: number; location: "bank" | "floor"; newVariantPrice: number | null }) => { ok: boolean; message: string; targetProductId: string; reference: string } };
 }) {
   const router = useRouter();
   const [location, setLocation] = useState<"bank" | "floor">("bank");
@@ -89,7 +90,7 @@ export function PackageProductDialog({ product, products, configurations = [], l
     setPackageError("");
     startSavingPackage(async () => {
       try {
-        const result = await savePackagingConfigurationAction({ name, weightGrams });
+        const result = demo ? { ok: true as const, configuration: demo.savePackage(name, weightGrams), message: "Package saved." } : await savePackagingConfigurationAction({ name, weightGrams });
         if (!result.ok) { setPackageError(result.message); return; }
         setSavedPackages(current => [...current, result.configuration].sort((a, b) => a.weightGrams - b.weightGrams));
         setSizeInput(String(result.configuration.weightGrams));
@@ -108,11 +109,12 @@ export function PackageProductDialog({ product, products, configurations = [], l
     setError("");
     startTransition(async () => {
       try {
-        const result = await convertProductPackagingAction({ requestId, sourceProductId: product.id,
+        const result = demo ? (() => { const value = demo.convert({ sourceProductId: product.id, targetPackageSize: targetSize, packageCount, location, newVariantPrice: needsPrice ? enteredPrice : null }); return { ...value, result: { targetProductId: value.targetProductId, reference: value.reference } }; })() : await convertProductPackagingAction({ requestId, sourceProductId: product.id,
           targetPackageSize: targetSize, packageCount, location, newVariantPrice: needsPrice ? enteredPrice : null });
         if (!result.ok) { setError(result.message); return; }
         onSuccess(`${result.message} Reference ${result.result.reference}.`);
         onClose();
+        if (demo) return;
         if (!products.some(item => item.id === result.result.targetProductId)) {
           window.setTimeout(() => window.location.reload(), 1200);
         } else {

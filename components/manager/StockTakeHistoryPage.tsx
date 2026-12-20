@@ -17,7 +17,7 @@ const emptySummary: StockTakeHistoryResult["summary"] = {
 };
 const emptyResult: StockTakeHistoryResult = { rows: [], summary: emptySummary, page: 1, pageSize: 25 };
 const emptyOptions: StockTakeHistoryOptions = { categories: [], packaging: [], actors: [], reasons: [], products: [] };
-const defaultFilters: StockTakeHistoryFilters = {
+export const defaultStockTakeHistoryFilters: StockTakeHistoryFilters = {
   search: "", productName: "", subcategory: "Sativa", cultivationType: "Indoor", startDate: "", endDate: "", category: "Flower", packaging: "", location: "",
   actorId: "", status: "", reason: "", sort: "newest", page: 1, pageSize: 25
 };
@@ -204,10 +204,11 @@ function preferredCultivation(category: string, subcategory: string, products: S
   return choices.find(value => (products ?? []).some(item => item.category === category && subcategoryKey(item.subcategory ?? "") === subcategoryKey(subcategory) && cultivationKey(item.cultivationType) === cultivationKey(value))) ?? choices[0] ?? "";
 }
 
-export function StockTakeHistoryPage({ initialResult = emptyResult, options = emptyOptions, initialError = "" }: {
-  initialResult?: StockTakeHistoryResult; options?: StockTakeHistoryOptions; initialError?: string;
+export function StockTakeHistoryPage({ initialResult = emptyResult, options = emptyOptions, initialError = "", initialFilters = defaultStockTakeHistoryFilters, demo }: {
+  initialResult?: StockTakeHistoryResult; options?: StockTakeHistoryOptions; initialError?: string; initialFilters?: StockTakeHistoryFilters;
+  demo?: { onBack: () => void; search: (filters: StockTakeHistoryFilters) => StockTakeHistoryResult; export: (format: "csv" | "xlsx" | "pdf", filters: StockTakeHistoryFilters) => void };
 }) {
-  const [filters, setFilters] = useState<StockTakeHistoryFilters>(defaultFilters);
+  const [filters, setFilters] = useState<StockTakeHistoryFilters>(initialFilters);
   const [period, setPeriod] = useState("all");
   const [result, setResult] = useState(initialResult);
   const [error, setError] = useState(initialError);
@@ -222,14 +223,14 @@ export function StockTakeHistoryPage({ initialResult = emptyResult, options = em
     const request = ++requestSequence.current;
     const timer = window.setTimeout(async () => {
       setLoading(true);
-      const response = await searchStockTakeHistoryAction(filters);
+      const response = demo ? { ok: true as const, result: demo.search(filters) } : await searchStockTakeHistoryAction(filters);
       if (request !== requestSequence.current) return;
       if (response.ok) { setResult(response.result); setError(""); }
       else setError(response.message);
       setLoading(false);
     }, 100);
     return () => { window.clearTimeout(timer); requestSequence.current += 1; };
-  }, [filters, retry]);
+  }, [demo, filters, retry]);
 
   function change(patch: Partial<StockTakeHistoryFilters>) {
     setFilters(current => ({ ...current, ...patch, page: patch.page ?? 1 }));
@@ -257,7 +258,7 @@ export function StockTakeHistoryPage({ initialResult = emptyResult, options = em
     .filter(item => !filters.cultivationType || cultivationKey(item.cultivationType) === cultivationKey(filters.cultivationType))
     .map(item => item.name))].sort((a, b) => a.localeCompare(b));
   const hasRowFilters = Boolean(period !== "all" || filters.productName || filters.category || filters.subcategory || filters.cultivationType || filters.packaging || filters.location || filters.actorId || filters.status || filters.reason);
-  const hasActiveFilters = Object.entries(defaultFilters).some(([key, value]) => filters[key as keyof StockTakeHistoryFilters] !== value) || period !== "all";
+  const hasActiveFilters = Object.entries(initialFilters).some(([key, value]) => filters[key as keyof StockTakeHistoryFilters] !== value) || period !== "all";
   const dateOptions: HistoryFilterOption[] = [
     { value: "week", label: "This Week" }, { value: "month", label: "This Month" },
     { value: "year", label: "This Year" }, { value: "all", label: "All History" },
@@ -275,13 +276,13 @@ export function StockTakeHistoryPage({ initialResult = emptyResult, options = em
 
   return <main className="relative mx-auto min-h-screen max-w-[1920px] px-4 py-5 text-white sm:px-6">
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <a href="/dashboard/manager/inventory" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-emerald-300/45 bg-[#07170e] px-4 py-2 text-sm font-bold hover:bg-emerald-900/50"><ArrowLeft size={17} />Back to Manage Inventory</a>
+      <a href={demo ? "/demo" : "/dashboard/manager/inventory"} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-emerald-300/45 bg-[#07170e] px-4 py-2 text-sm font-bold hover:bg-emerald-900/50"><ArrowLeft size={17} />Back to Manage Inventory</a>
       <h1 className="flex items-center gap-2 text-2xl font-extrabold"><Clock3 className="text-lime-300" />Stock Taking History</h1>
       <details className="group relative">
         <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg border border-emerald-300/45 bg-[#0b2416] px-4 py-2 text-sm font-bold hover:bg-[#123b23]"><Download size={16} />Export History <span className="rounded-full border border-emerald-300/30 bg-emerald-700/40 px-2 py-0.5 text-xs">{hasRowFilters ? "Filtered records" : "All history"}</span></summary>
         <div className="absolute right-0 z-20 mt-1 min-w-40 rounded-lg border border-emerald-300/40 bg-[#091b10] p-1 shadow-xl">
           {([ ["csv", "CSV"], ["xlsx", "Excel"], ["pdf", "PDF"] ] as const).map(([format, label]) => (
-            <a key={format} href={`/api/manager/stock-take-history/export?${exportQuery}&format=${format}`} className="block rounded px-3 py-2 text-sm font-bold hover:bg-emerald-800/70">{label}</a>
+            <a key={format} href={demo ? "#" : `/api/manager/stock-take-history/export?${exportQuery}&format=${format}`} onClick={demo ? event => { event.preventDefault(); demo.export(format, filters); } : undefined} className="block rounded px-3 py-2 text-sm font-bold hover:bg-emerald-800/70">{label}</a>
           ))}
         </div>
       </details>
@@ -302,7 +303,7 @@ export function StockTakeHistoryPage({ initialResult = emptyResult, options = em
         onSelectCultivationType={value => change({ cultivationType: value, productName: "" })} />
     </section>
     <div className="mt-1 flex flex-wrap items-center justify-end gap-2">
-      {hasActiveFilters && <button type="button" onClick={() => { setPeriod("all"); setFilters(defaultFilters); }} className="min-h-10 rounded-lg border border-emerald-300/30 bg-[#10291b] px-3 text-xs font-bold text-emerald-100 hover:bg-emerald-800/60">Reset Filters</button>}
+      {hasActiveFilters && <button type="button" onClick={() => { setPeriod("all"); setFilters(initialFilters); }} className="min-h-10 rounded-lg border border-emerald-300/30 bg-[#10291b] px-3 text-xs font-bold text-emerald-100 hover:bg-emerald-800/60">Reset Filters</button>}
       <label className="flex items-center gap-2 text-xs font-bold text-white/75">Stock Taking Reason
         <select aria-label="Stock Taking Reason" className={control} value={filters.reason} onChange={event => change({ reason: event.target.value })}><option value="">All Reasons</option>{options.reasons.map(value => <option key={value}>{value}</option>)}</select>
       </label>

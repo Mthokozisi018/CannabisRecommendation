@@ -7,13 +7,14 @@ import type { StockLocation } from "@/lib/manager/stock-locations";
 import { countManagerStockAction } from "@/app/dashboard/manager/inventory/stock-actions";
 import { StockOperationHeader, operationActionClass, operationFieldClass, operationPanelClass } from "./StockOperationHeader";
 
-export function StockCountReviewDialog({ product, stock, location, count, onBack, onComplete }: {
+export function StockCountReviewDialog({ product, stock, location, count, onBack, onComplete, demoCount }: {
   product: ManagerInventoryProduct;
   stock: StockLocation;
   location: "bank" | "floor";
   count: number;
   onBack: () => void;
   onComplete: (message: string) => void;
+  demoCount?: (input: { productId: string; location: "bank" | "floor"; count: number; reason: string }) => void;
 }) {
   const router = useRouter();
   const [reason, setReason] = useState("");
@@ -35,6 +36,7 @@ export function StockCountReviewDialog({ product, stock, location, count, onBack
     submitting.current = true;
     start(async () => {
       try {
+        if (demoCount) { demoCount({ productId: product.id, location, count, reason: reason.trim() || "No reason provided" }); onComplete("Demonstration stock count recorded."); return; }
         const result = await countManagerStockAction({ productId: product.id, location, count, expected, reason: reason.trim(), noReasonProvided, requestId: requestId.current });
         if (result.ok) { router.refresh(); onComplete(result.message); }
         else { setMessage(result.message); submitting.current = false; }

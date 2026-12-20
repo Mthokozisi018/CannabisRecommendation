@@ -8,9 +8,10 @@ import type { ManagerInventoryProduct } from "@/lib/manager/data";
 import type { StockLocation } from "@/lib/manager/stock-locations";
 import { StockOperationHeader, operationActionClass, operationFieldClass, operationPanelClass } from "./StockOperationHeader";
 
-export function StockTransferDialog({ product, stock, initialLocation, onClose, onSuccess }: {
+export function StockTransferDialog({ product, stock, initialLocation, onClose, onSuccess, demoTransfer }: {
   product: ManagerInventoryProduct; stock: StockLocation; initialLocation: "bank" | "floor";
   onClose: () => void; onSuccess: (message: string) => void;
+  demoTransfer?: (input: { productId: string; location: "bank" | "floor"; quantity: number; reason: string }) => void;
 }) {
   const router = useRouter();
   const [location, setLocation] = useState(initialLocation);
@@ -45,6 +46,7 @@ export function StockTransferDialog({ product, stock, initialLocation, onClose, 
     try { window.sessionStorage.setItem(storageKey, JSON.stringify(pendingRequest.current)); } catch { /* Keep the in-memory key. */ }
     start(async () => {
       try {
+        if (demoTransfer) { demoTransfer({ productId: product.id, location, quantity: amount, reason: reason.trim() }); onSuccess("Demonstration stock transfer recorded."); onClose(); return; }
         const result = await transferManagerStockAction({ productId: product.id, location, quantity: amount, reason: reason.trim(), requestId });
         if (result.ok) {
           try {

@@ -1,0 +1,37 @@
+import { chromium } from '@playwright/test';
+const origin = process.env.DEMO_URL || 'http://127.0.0.1:3002';
+const browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+const requests = []; const errors = [];
+page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
+page.on('pageerror', error => errors.push(error.message));
+try {
+  await page.goto(`${origin}/demo`, { waitUntil: 'networkidle', timeout: 90000 });
+  await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Manage Inventory' }).click();
+  await page.getByRole('button', { name: 'Flower', exact: true }).click();
+  await page.getByRole('button', { name: /Sativa/ }).first().click();
+  await page.getByRole('button', { name: /Indoor/ }).first().click();
+  await page.getByRole('button', { name: 'List View' }).click();
+  await page.getByRole('table', { name: 'Manage inventory list' }).waitFor();
+  await page.getByRole('button', { name: 'Block View' }).click();
+  await page.getByRole('button', { name: 'Edit Citrus Sunrise', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit Product' });
+  await edit.getByRole('textbox', { name: 'Product name' }).fill('Citrus Sunrise Demo');
+  await edit.getByRole('textbox', { name: 'Price' }).fill('165');
+  await edit.getByRole('button', { name: 'Save Changes' }).click();
+  await page.getByRole('button', { name: 'Close edit product modal' }).click();
+  await page.getByText('Citrus Sunrise Demo', { exact: true }).first().waitFor();
+  await page.getByRole('button', { name: 'Barcode Management' }).click();
+  await page.getByRole('button', { name: 'Low Stock Alerts' }).click();
+  await page.getByRole('button', { name: 'Stock Taking' }).click();
+  await page.getByRole('link', { name: 'Stock Taking History' }).click();
+  await page.getByRole('heading', { name: 'Stock Taking History' }).waitFor();
+  await page.getByRole('link', { name: 'Back to Manage Inventory' }).click();
+  await page.getByRole('button', { name: 'Bank & Floor' }).click();
+  await page.getByRole('heading', { name: 'Bank & Floor' }).waitFor();
+  await page.getByRole('link', { name: 'Back to Dashboard' }).click();
+  await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Serve Customers' }).click();
+  await page.getByPlaceholder('Search by product name').fill('Citrus Sunrise Demo');
+  await page.getByText('Citrus Sunrise Demo', { exact: true }).first().waitFor();
+  if (errors.length || requests.length) throw Error(JSON.stringify({ errors, requests }));
+  console.log('inventory tabs, edit, list, history passed');
+} finally { await browser.close(); }

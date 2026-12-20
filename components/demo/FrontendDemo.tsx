@@ -9,6 +9,8 @@ import { ManagerSalesOverviewUI } from "@/components/manager/ManagerSalesOvervie
 import { SupplierDirectory } from "@/components/manager/SupplierDirectory";
 import { SupplierDashboard } from "@/components/manager/SupplierDashboard";
 import { SupplierScene } from "@/components/manager/SupplierScene";
+import { ManagerInventoryBrowser } from "@/components/manager/ManagerInventoryBrowser";
+import { defaultStockTakeHistoryFilters } from "@/components/manager/StockTakeHistoryPage";
 import { DemoFranchiseHome } from "@/components/demo/DemoFranchiseHome";
 import { ReceptionistPOS } from "@/components/receptionist/pos/ReceptionistPOS";
 import type { CartItem, SelectedPOSCustomer } from "@/components/receptionist/pos/pos-types";
@@ -24,6 +26,10 @@ import { renderGreenChoiceReportCore } from "@/lib/pdf/report-template-core";
 import { allSoldRows, demoCustomerShare, demoPaymentDetails, demoSupplierDirectory, demoSupplierOptions, demoSupplierOverview, demoSupplierTab, demoSupplyOverview, initialDemoSupplierLedger } from "@/lib/demo/supplier-data";
 import { exportDemoSupplierStatement } from "@/lib/demo/supplier-statement";
 import type { SupplierSummary } from "@/lib/manager/suppliers";
+import type { StockLocationEvent } from "@/lib/manager/stock-locations";
+import { applyDemoManagerProduct, demoManagerProducts, demoStockTakeHistory, demoStockTakeOptions, initialDemoLocations } from "@/lib/demo/inventory-data";
+import { exportDemoStockHistory } from "@/lib/demo/stock-history-export";
+import type { PackagingConfiguration } from "@/lib/manager/packaging-configurations";
 import type { OverviewFilters } from "@/lib/manager/supply-overview";
 import type { DirectoryFilters, TabFilters } from "@/lib/manager/supplier-dashboard";
 
@@ -35,6 +41,9 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
   const [role, setRole] = useState<Role>("Manager");
   const [section, setSection] = useState<Section>(initialSupplierId || initialSupplierDirectory ? "suppliers" : "overview");
   const [products, setProducts] = useState(() => baselineProducts.map((item) => ({ ...item })));
+  const [locations, setLocations] = useState(() => initialDemoLocations(baselineProducts));
+  const [inventoryEvents, setInventoryEvents] = useState<StockLocationEvent[]>([]);
+  const [packageSizes, setPackageSizes] = useState<PackagingConfiguration[]>([{ id: "demo-package-1", name: "3.5g bag", weightGrams: 3.5 }, { id: "demo-package-2", name: "5g bag", weightGrams: 5 }, { id: "demo-package-3", name: "10g bag", weightGrams: 10 }]);
   const [suppliers, setSuppliers] = useState(() => baselineSuppliers.map((item) => ({ ...item })));
   const [supplierLedger, setSupplierLedger] = useState(() => initialDemoSupplierLedger(baselineProducts, baselineReceipts));
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(initialSupplierId ?? null);
@@ -78,6 +87,9 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
   function reset() {
     window.history.replaceState({}, "", "/demo");
     setProducts(baselineProducts.map((item) => ({ ...item })));
+    setLocations(initialDemoLocations(baselineProducts));
+    setInventoryEvents([]);
+    setPackageSizes([{ id: "demo-package-1", name: "3.5g bag", weightGrams: 3.5 }, { id: "demo-package-2", name: "5g bag", weightGrams: 5 }, { id: "demo-package-3", name: "10g bag", weightGrams: 10 }]);
     setSuppliers(baselineSuppliers.map((item) => ({ ...item })));
     setSupplierLedger(initialDemoSupplierLedger(baselineProducts, baselineReceipts));
     setSelectedSupplierId(null);
@@ -109,6 +121,46 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
 
   function changeStock(id: string, delta: number) {
     setProducts((items) => items.map((item) => item.id === id ? { ...item, quantityAvailable: Math.max(0, item.quantityAvailable + delta) } : item));
+    setLocations(current => { const previous = current[id] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }; const bank = Math.max(0, previous.bank + delta); return { ...current, [id]: { ...previous, bank, total: bank + previous.floor + previous.reserved } }; });
+  }
+
+  function addInventoryEvent(productId: string, kind: string, location: "bank" | "floor", change: number, before: number, reason: string) {
+    setInventoryEvents(current => [{ id: crypto.randomUUID(), product_id: productId, kind, location, quantity_changed: change, previous_quantity: before, new_quantity: before + change, reason, created_at: new Date().toISOString() }, ...current]);
+  }
+
+  function countDemoStock(input: { productId: string; location: "bank" | "floor"; count: number; reason: string }) {
+    const prior = locations[input.productId]; if (!prior) return;
+    const before = prior[input.location]; const change = input.count - before;
+    setLocations(current => ({ ...current, [input.productId]: { ...current[input.productId], [input.location]: input.count, total: current[input.productId].total + change } }));
+    setProducts(current => current.map(product => product.id === input.productId ? { ...product, quantityAvailable: Math.max(0, product.quantityAvailable + change) } : product));
+    addInventoryEvent(input.productId, "Stock count", input.location, change, before, input.reason);
+  }
+
+  function transferDemoStock(input: { productId: string; location: "bank" | "floor"; quantity: number; reason: string }) {
+    const prior = locations[input.productId]; if (!prior || input.quantity > prior[input.location]) return;
+    const target = input.location === "bank" ? "floor" : "bank";
+    setLocations(current => ({ ...current, [input.productId]: { ...current[input.productId], [input.location]: prior[input.location] - input.quantity, [target]: prior[target] + input.quantity } }));
+    addInventoryEvent(input.productId, "Transfer", input.location, -input.quantity, prior[input.location], input.reason);
+    addInventoryEvent(input.productId, "Transfer", target, input.quantity, prior[target], input.reason);
+  }
+
+  function convertDemoPackage(input: { sourceProductId: string; targetPackageSize: number | null; packageCount: number; location: "bank" | "floor"; newVariantPrice: number | null }) {
+    const source = products.find(product => product.id === input.sourceProductId);
+    if (!source) return { ok: false, message: "Product was not found.", targetProductId: "", reference: "" };
+    const sourceSize = source.packageSizeGrams ?? null;
+    const sourceQuantity = sourceSize === null ? input.packageCount * (input.targetPackageSize ?? 0) : input.packageCount;
+    const targetQuantity = sourceSize === null ? input.packageCount : input.packageCount * sourceSize;
+    const targetSize = sourceSize === null ? input.targetPackageSize : null;
+    const sourceStock = locations[source.id];
+    if (!sourceStock || sourceQuantity <= 0 || sourceQuantity > sourceStock[input.location]) return { ok: false, message: "Insufficient stock at the selected location.", targetProductId: "", reference: "" };
+    const family = source.name.replace(/\s*[-–]\s*\d+(?:\.\d+)?g\s*(?:bag|pack)?$/i, "").replace(/\s+Pack$/i, "");
+    const existing = products.find(product => product.id !== source.id && product.categoryName === source.categoryName && product.subcategory === source.subcategory && product.cultivationType === source.cultivationType && product.name.replace(/\s*[-–]\s*\d+(?:\.\d+)?g\s*(?:bag|pack)?$/i, "").replace(/\s+Pack$/i, "") === family && (product.packageSizeGrams ?? null) === targetSize);
+    const targetId = existing?.id ?? `demo-product-${crypto.randomUUID()}`;
+    const newProduct = existing ?? { ...source, id: targetId, name: targetSize ? `${family} - ${targetSize}g` : family, packageSizeGrams: targetSize, sizeLabel: targetSize ? `${targetSize}g pack` : "1g", sellingPrice: input.newVariantPrice ?? source.sellingPrice, barcode: null, barcodeActive: true };
+    setProducts(current => { const updated = current.map(product => product.id === source.id ? { ...product, quantityAvailable: product.quantityAvailable - sourceQuantity } : product.id === targetId ? { ...product, quantityAvailable: product.quantityAvailable + targetQuantity } : product); return existing ? updated : [...updated, { ...newProduct, quantityAvailable: targetQuantity }]; });
+    setLocations(current => { const target = current[targetId] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }; return { ...current, [source.id]: { ...current[source.id], [input.location]: current[source.id][input.location] - sourceQuantity, total: current[source.id].total - sourceQuantity }, [targetId]: { ...target, [input.location]: target[input.location] + targetQuantity, total: target.total + targetQuantity } }; });
+    addInventoryEvent(source.id, "Packaging conversion", input.location, -sourceQuantity, sourceStock[input.location], "Converted into packaged stock");
+    return { ok: true, message: "Demonstration packaging completed.", targetProductId: targetId, reference: `DEMO-PACK-${Date.now()}` };
   }
 
   function registerDemoCustomer(input: { firstName: string; surname: string; phoneNumber: string }): SelectedPOSCustomer {
@@ -126,6 +178,7 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
     if (!checkoutIds.current.has(input.checkoutId)) {
       checkoutIds.current.add(input.checkoutId);
       setProducts((items) => items.map((item) => ({ ...item, quantityAvailable: Math.max(0, item.quantityAvailable - (input.items.find((cartItem) => cartItem.productId === item.id)?.quantity ?? 0)) })));
+      setLocations(current => { const next = { ...current }; for (const item of input.items) { const stock = next[item.productId]; if (!stock) continue; let amount = item.quantity; const floor = Math.max(0, stock.floor - amount); amount = Math.max(0, amount - stock.floor); const bank = Math.max(0, stock.bank - amount); next[item.productId] = { ...stock, floor, bank, total: floor + bank + stock.reserved }; } return next; });
       setSales((items) => [{ id, date: receipt.created_at.slice(0, 10), total, items: input.items.reduce((sum, item) => sum + item.quantity, 0), method: input.payment.method }, ...items]);
       setReceipts((items) => [receipt, ...items]);
     }
@@ -194,14 +247,49 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
       : [];
 
   if (section === "pos") {
-    const posCategories = categories.filter((name) => name !== "All").map((name) => ({ name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), count: products.filter((item) => item.categoryName === name).length })).sort((a, b) => categoryButtonOrder(a.name) - categoryButtonOrder(b.name));
+    const posProducts = products.filter(product => product.isVisibleOnPos !== false && product.productStatus !== "inactive");
+    const posCategories = [...new Set(posProducts.map(product => product.categoryName))].map((name) => ({ name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), count: posProducts.filter((item) => item.categoryName === name).length })).sort((a, b) => categoryButtonOrder(a.name) - categoryButtonOrder(b.name));
     return <main className="relative isolate min-h-screen text-white">
       <DashboardBackdrop variant="receptionist" />
-      <ReceptionistPOS products={products} categories={posCategories} profileLabel="Demo Receptionist" storeName="GreenChoice Demo Store" isDemo demoCustomers={customers} demoReceipts={receipts} onDemoRegisterCustomer={registerDemoCustomer} onDemoSale={completeDemoSale} onDemoAmendReceipt={amendDemoReceipt} onBackToDashboard={() => chooseRole("Manager")} headerActions={<>
+      <ReceptionistPOS products={posProducts} categories={posCategories} profileLabel="Demo Receptionist" storeName="GreenChoice Demo Store" isDemo demoCustomers={customers} demoReceipts={receipts} onDemoRegisterCustomer={registerDemoCustomer} onDemoSale={completeDemoSale} onDemoAmendReceipt={amendDemoReceipt} onBackToDashboard={() => chooseRole("Manager")} headerActions={<>
         <details className="relative z-50 text-white"><summary className="inline-flex h-10 cursor-pointer list-none items-center rounded-lg border border-emerald-400/30 bg-[#050b08] px-3 text-xs font-bold hover:border-emerald-300/75">Switch Role</summary><div className="absolute right-0 top-full mt-2 flex w-52 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d] p-3 shadow-2xl"><label className="text-xs font-semibold" htmlFor="demo-pos-role">Switch Role</label><select id="demo-pos-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold"><RotateCcw size={16} /> Reset Demo</button></div></details>
         <a href="https://greenchoice-website.vercel.app/contact" className="inline-flex h-10 items-center rounded-lg border border-emerald-400/30 bg-[#050b08] px-3 text-xs font-bold text-white hover:border-emerald-300/75">Send Enquiry</a>
       </>} />
     </main>;
+  }
+
+  if (role === "Manager" && section === "inventory") {
+    const managerProducts = demoManagerProducts(products);
+    const updateAction = async (_previous: { ok: boolean; message: string }, form: FormData) => {
+      const id = String(form.get("productId") || "");
+      const current = managerProducts.find(product => product.id === id);
+      const price = Number(form.get("price"));
+      if (!current || !Number.isFinite(price) || price <= 0) return { ok: false, message: "Enter a valid product and price." };
+      const image = form.get("productImage");
+      const imageUrl = String(form.get("removeProductImage")) === "1" ? null : image instanceof File && image.size > 0 && image.type.startsWith("image/") ? URL.createObjectURL(image) : current.image_url;
+      const updated = { ...current, product_name: String(form.get("productName") || current.product_name).trim(), brand: String(form.get("productName") || current.product_name).trim(), price, subcategory: String(form.get("subcategory") || current.subcategory), cultivation_type: String(form.get("cultivationType") || current.cultivation_type || "") || null, image_url: imageUrl };
+      setProducts(items => applyDemoManagerProduct(items, updated));
+      return { ok: true, message: "Demonstration product updated.", productId: id, imageUrl };
+    };
+    const visibilityAction = async (_previous: { ok: boolean; message: string }, form: FormData) => {
+      const id = String(form.get("productId") || ""); const visible = String(form.get("isVisibleOnPos")) === "true";
+      setProducts(items => items.map(item => item.id === id ? { ...item, isVisibleOnPos: visible } : item));
+      return { ok: true, message: visible ? "Product shown on the demo POS." : "Product hidden from the demo POS.", productId: id, isVisibleOnPos: visible };
+    };
+    const archiveAction = async (_previous: { ok: boolean; message: string }, form: FormData) => {
+      const id = String(form.get("productId") || ""); setProducts(items => items.filter(item => item.id !== id));
+      return { ok: true, message: "Demonstration product removed.", productId: id };
+    };
+    return <div className="relative isolate min-h-screen text-white"><DashboardBackdrop variant="manager" />
+      <ManagerInventoryBrowser products={managerProducts} locations={locations} packagingConfigurations={packageSizes} latestCounts={{}} updateAction={updateAction} visibilityAction={visibilityAction} archiveAction={archiveAction} backHref="/demo" storeName="GreenChoice Demo Store" historyHref={null}
+        demo={{ onBack: () => setSection("overview"), onProductChanged: updated => setProducts(items => applyDemoManagerProduct(items, updated)), onProductArchived: id => setProducts(items => items.filter(item => item.id !== id)),
+          barcode: { generate: () => `260000${String(Date.now()).slice(-7)}`, save: (id, barcode, source) => { const current = products.find(item => item.id === id); if (!current || products.some(item => item.id !== id && item.barcode === barcode)) return { ok: false, message: "Barcode is already assigned or product is missing.", barcode, barcodeSource: source }; setProducts(items => items.map(item => item.id === id ? { ...item, barcode, barcodeActive: true } : item)); return { ok: true, message: "Demonstration barcode assigned.", barcode, barcodeSource: source }; }, setActive: (id, active) => { setProducts(items => items.map(item => item.id === id ? { ...item, barcodeActive: active } : item)); return { ok: true, message: active ? "Barcode activated." : "Barcode deactivated." }; } },
+          packaging: { savePackage: (name, weightGrams) => { const value = { id: crypto.randomUUID(), name, weightGrams }; setPackageSizes(items => [...items, value]); return value; }, convert: convertDemoPackage },
+          count: countDemoStock, transfer: transferDemoStock, events: inventoryEvents,
+          history: { initialFilters: { ...defaultStockTakeHistoryFilters, category: "", subcategory: "", cultivationType: "" }, initialResult: demoStockTakeHistory(products, inventoryEvents, { ...defaultStockTakeHistoryFilters, category: "", subcategory: "", cultivationType: "" }), options: demoStockTakeOptions(products, inventoryEvents),
+            search: filters => demoStockTakeHistory(products, inventoryEvents, filters), export: (format, filters) => { const result = demoStockTakeHistory(products, inventoryEvents, { ...filters, page: 1, pageSize: 100000 }); void exportDemoStockHistory(result, format); } } }} />
+      <details className="fixed bottom-4 right-4 z-[45] rounded-xl border border-lime-300/40 bg-black/85 shadow-xl"><summary className="cursor-pointer list-none px-4 py-2 text-xs font-bold text-lime-300">Live Demo</summary><div className="absolute bottom-full right-0 mb-2 flex w-48 flex-col gap-2 rounded-xl border border-white/20 bg-[#07140d] p-3"><label className="text-xs font-semibold" htmlFor="demo-inventory-role">Switch Role</label><select id="demo-inventory-role" value={role} onChange={event => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-sm"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold">Reset Demo</button><a href="https://greenchoice-website.vercel.app/contact" className="rounded-lg border border-white/25 px-3 py-2 text-center text-sm font-semibold">Send Enquiry</a></div></details>
+    </div>;
   }
 
   if (role === "Manager" && section === "suppliers") {

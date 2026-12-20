@@ -19,12 +19,14 @@ import { StockCountReviewDialog } from "@/components/manager/StockCountReviewDia
 import { StockTransferDialog } from "@/components/manager/StockTransferDialog";
 import { StockMovementHistoryDialog } from "@/components/manager/StockMovementHistoryDialog";
 import { InventoryProductActions } from "@/components/manager/InventoryProductActions";
+import { StockTakeHistoryPage } from "@/components/manager/StockTakeHistoryPage";
 import { PackageProductDialog } from "@/components/manager/PackageProductDialog";
 import { BarcodeScanInput } from "@/components/BarcodeScanInput";
 import { BarcodeManagement } from "@/components/manager/BarcodeManagement";
 import { findBarcodeProduct, UNKNOWN_BARCODE_MESSAGE } from "@/lib/barcodes";
-import type { StockLocation } from "@/lib/manager/stock-locations";
+import type { StockLocation, StockLocationEvent } from "@/lib/manager/stock-locations";
 import type { LatestStockCount } from "@/lib/manager/latest-stock-counts";
+import type { StockTakeHistoryFilters, StockTakeHistoryOptions, StockTakeHistoryResult } from "@/lib/manager/stock-take-history";
 
 type BrowserProduct = ReceptionistProduct & {
   managerProduct: ManagerInventoryProduct;
@@ -277,7 +279,7 @@ function ManageInventoryListTable({ products, locations, onManage, highlightedPr
   </div>;
 }
 
-function StockSection({ view, products, locations, latestCounts, onOpen, onCountSaved, highlightedProductId }: {
+function StockSection({ view, products, locations, latestCounts, onOpen, onCountSaved, highlightedProductId, demoCount }: {
   view: "stock-taking" | "bank-floor";
   products: BrowserProduct[];
   locations: Record<string, StockLocation>;
@@ -285,6 +287,7 @@ function StockSection({ view, products, locations, latestCounts, onOpen, onCount
   onOpen: (selection: StockDialogSelection) => void;
   onCountSaved: (message: string) => void;
   highlightedProductId?: string | null;
+  demoCount?: (input: { productId: string; location: "bank" | "floor"; count: number; reason: string }) => void;
 }) {
   const isCount = view === "stock-taking";
   const [tally, setTally] = useState<{ productId: string; location: "bank" | "floor"; value: string } | null>(null);
@@ -376,7 +379,7 @@ function StockSection({ view, products, locations, latestCounts, onOpen, onCount
         </table>
         {products.length === 0 && <p className="p-6 text-sm text-white/65">No products match these filters.</p>}
       </div>
-      {reviewing && tally && tallyProduct && <StockCountReviewDialog key={`${tally.productId}-${tally.location}`} product={tallyProduct.managerProduct} stock={locations[tally.productId] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }} location={tally.location} count={tallyNumber} onBack={() => setReviewing(false)} onComplete={message => { setReviewing(false); setTally(null); onCountSaved(message); }} />}
+      {reviewing && tally && tallyProduct && <StockCountReviewDialog key={`${tally.productId}-${tally.location}`} product={tallyProduct.managerProduct} stock={locations[tally.productId] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }} location={tally.location} count={tallyNumber} demoCount={demoCount} onBack={() => setReviewing(false)} onComplete={message => { setReviewing(false); setTally(null); onCountSaved(message); }} />}
     </section>
   );
 }
@@ -676,7 +679,8 @@ export function ManagerInventoryBrowser({
   archiveAction = archiveProductAction,
   backHref,
   storeName,
-  historyHref = "/dashboard/manager/inventory/history"
+  historyHref = "/dashboard/manager/inventory/history",
+  demo
 }: {
   products: ManagerInventoryProduct[];
   packagingConfigurations?: import("@/lib/manager/packaging-configurations").PackagingConfiguration[];
@@ -689,14 +693,27 @@ export function ManagerInventoryBrowser({
   backHref: string;
   storeName: string;
   historyHref?: string | null;
+  demo?: {
+    onBack: () => void;
+    onProductChanged: (product: ManagerInventoryProduct) => void;
+    onProductArchived: (id: string) => void;
+    barcode: { generate: () => string; save: (id: string, barcode: string, source: "manufacturer" | "internal") => { ok: boolean; message: string; barcode: string; barcodeSource: "manufacturer" | "internal" }; setActive: (id: string, active: boolean) => { ok: boolean; message: string } };
+    packaging: { savePackage: (name: string, weightGrams: number) => import("@/lib/manager/packaging-configurations").PackagingConfiguration; convert: (input: { sourceProductId: string; targetPackageSize: number | null; packageCount: number; location: "bank" | "floor"; newVariantPrice: number | null }) => { ok: boolean; message: string; targetProductId: string; reference: string } };
+    count: (input: { productId: string; location: "bank" | "floor"; count: number; reason: string }) => void;
+    transfer: (input: { productId: string; location: "bank" | "floor"; quantity: number; reason: string }) => void;
+    events: StockLocationEvent[];
+    history: { initialFilters: StockTakeHistoryFilters; initialResult: StockTakeHistoryResult; options: StockTakeHistoryOptions; search: (filters: StockTakeHistoryFilters) => StockTakeHistoryResult; export: (format: "csv" | "xlsx" | "pdf", filters: StockTakeHistoryFilters) => void };
+  };
 }) {
-  const [localProducts, setLocalProducts] = useState(products);
+  const [productionProducts, setProductionProducts] = useState(products);
+  const localProducts = demo ? products : productionProducts;
   const [category, setCategory] = useState("");
   const [subcategory, setSubcategory] = useState("");
   const [cultivationType, setCultivationType] = useState("");
   const [inventoryView, setInventoryView] = useState<InventoryView>("manage");
+  const [showDemoHistory, setShowDemoHistory] = useState(false);
   const storedDisplayMode = useSyncExternalStore(subscribeDisplayMode, getDisplayMode, () => "block");
-  const [transientDisplayMode, setTransientDisplayMode] = useState<DisplayMode | null>(null);
+  const [transientDisplayMode, setTransientDisplayMode] = useState<DisplayMode | null>(demo ? "block" : null);
   const displayMode = transientDisplayMode ?? storedDisplayMode;
   const [stockDialog, setStockDialog] = useState<StockDialogSelection | null>(null);
   const [packageProductId, setPackageProductId] = useState<string | null>(null);
@@ -708,6 +725,7 @@ export function ManagerInventoryBrowser({
 
 
   function selectDisplayMode(nextMode: DisplayMode) {
+    if (demo) { setTransientDisplayMode(nextMode); return; }
     try {
       window.localStorage.setItem(inventoryDisplayModeKey, nextMode);
     } catch {
@@ -791,25 +809,30 @@ export function ManagerInventoryBrowser({
   }, [effectiveCategory, effectiveSubcategory]);
 
   function handleSaved(updatedProduct: ManagerInventoryProduct) {
-    setLocalProducts((current) => current.map((product) => product.id === updatedProduct.id ? updatedProduct : product));
+    setProductionProducts((current) => current.map((product) => product.id === updatedProduct.id ? updatedProduct : product));
+    demo?.onProductChanged(updatedProduct);
   }
 
   const handleVisibilityChanged = useCallback((productId: string, isVisibleOnPos: boolean, successMessage: string) => {
-    setLocalProducts((current) => current.map((product) => product.id === productId ? { ...product, is_visible_on_pos: isVisibleOnPos, updated_at: new Date().toISOString() } : product));
+    setProductionProducts((current) => current.map((product) => product.id === productId ? { ...product, is_visible_on_pos: isVisibleOnPos, updated_at: new Date().toISOString() } : product));
+    if (demo) { const product = localProducts.find(item => item.id === productId); if (product) demo.onProductChanged({ ...product, is_visible_on_pos: isVisibleOnPos }); }
     setMessage({ tone: "success", text: successMessage });
-  }, []);
+  }, [demo, localProducts]);
 
   const handleProductArchived = useCallback((productId: string, successMessage: string) => {
-    setLocalProducts((current) => current.filter((product) => product.id !== productId));
+    setProductionProducts((current) => current.filter((product) => product.id !== productId));
+    demo?.onProductArchived(productId);
     setMessage({ tone: "success", text: successMessage });
-  }, []);
+  }, [demo]);
+
+  if (showDemoHistory && demo) return <StockTakeHistoryPage initialFilters={demo.history.initialFilters} initialResult={demo.history.initialResult} options={demo.history.options} demo={{ onBack: () => setShowDemoHistory(false), search: demo.history.search, export: demo.history.export }} />;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-[1920px] flex-col px-4 py-3 text-white sm:px-6">
       {!stockFeaturesEnabled && <p role="status" className="mb-3 rounded-lg border border-amber-300/40 bg-amber-900/25 p-3 text-sm text-amber-100">Bank and Floor stock is temporarily unavailable. Refresh the page or contact support if it persists.</p>}
       <header className="grid gap-0 border-b border-white/10 pb-1 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
         <div className="flex justify-start">
-          <a href={backHref} className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-lg border border-emerald-400/30 bg-[#050b08] px-4 text-sm font-bold text-white shadow-[0_0_20px_rgba(34,197,94,0.14),0_10px_28px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.05)] transition hover:border-emerald-300/75 hover:bg-[#07130d] hover:text-lime-200 hover:shadow-[0_0_26px_rgba(34,197,94,0.25),0_10px_28px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.07)] focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503]">
+          <a href={backHref} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className="inline-flex h-10 w-fit items-center justify-center gap-2 rounded-lg border border-emerald-400/30 bg-[#050b08] px-4 text-sm font-bold text-white shadow-[0_0_20px_rgba(34,197,94,0.14),0_10px_28px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.05)] transition hover:border-emerald-300/75 hover:bg-[#07130d] hover:text-lime-200 hover:shadow-[0_0_26px_rgba(34,197,94,0.25),0_10px_28px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.07)] focus-visible:ring-2 focus-visible:ring-emerald-200/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020503]">
             <ArrowLeft size={17} />
             Back to Dashboard
           </a>
@@ -851,7 +874,7 @@ export function ManagerInventoryBrowser({
               </button>
             ))}
           </div>
-          {inventoryView === "stock-taking" && historyHref && <a href={historyHref} className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg border border-emerald-300/50 bg-[#0b2416] px-4 py-2 text-sm font-bold text-emerald-100 transition hover:border-emerald-200 hover:bg-[#123b23] focus-visible:ring-2 focus-visible:ring-emerald-200/80"><Clock3 size={17} aria-hidden="true" />Stock Taking History</a>}
+          {inventoryView === "stock-taking" && (historyHref || demo) && <a href={demo ? "#" : historyHref ?? "#"} onClick={demo ? event => { event.preventDefault(); setShowDemoHistory(true); } : undefined} className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg border border-emerald-300/50 bg-[#0b2416] px-4 py-2 text-sm font-bold text-emerald-100 transition hover:border-emerald-200 hover:bg-[#123b23] focus-visible:ring-2 focus-visible:ring-emerald-200/80"><Clock3 size={17} aria-hidden="true" />Stock Taking History</a>}
           {(inventoryView === "manage" || inventoryView === "low-stock") && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex shrink-0 gap-2 rounded-xl bg-[linear-gradient(145deg,#102117,#070c09)] p-2 shadow-[0_0_18px_rgba(34,197,94,0.12),inset_0_1px_0_rgba(255,255,255,0.09)]" role="group" aria-label="Inventory display mode">
@@ -887,11 +910,11 @@ export function ManagerInventoryBrowser({
         /></>}
 
         {inventoryView === "barcodes" ? (
-          <BarcodeManagement products={localProducts} onProductChanged={(id, update) => setLocalProducts(current => current.map(product => product.id === id ? { ...product, ...update } : product))} />
+          <BarcodeManagement products={localProducts} demo={demo?.barcode} onProductChanged={(id, update) => { setProductionProducts(current => current.map(product => product.id === id ? { ...product, ...update } : product)); if (demo) { const product = localProducts.find(item => item.id === id); if (product) demo.onProductChanged({ ...product, ...update }); } }} />
         ) : browserProducts.length === 0 ? (
           <EmptyState title="No products available yet." body="Products created from Add Stock will appear here." />
         ) : inventoryView === "stock-taking" || inventoryView === "bank-floor" ? (
-          <StockSection key={inventoryView} view={inventoryView} products={visibleProducts} locations={locations} latestCounts={latestCounts} highlightedProductId={highlightedProductId} onOpen={setStockDialog} onCountSaved={text => setMessage({ tone: "success", text })} />
+          <StockSection key={inventoryView} view={inventoryView} products={visibleProducts} locations={locations} latestCounts={latestCounts} demoCount={demo?.count} highlightedProductId={highlightedProductId} onOpen={setStockDialog} onCountSaved={text => setMessage({ tone: "success", text })} />
         ) : inventoryView === "manage" && !hasRequiredFilters ? (
           <EmptyState title="Select a category and filters to view products." body="Choose a category, then select the required filter buttons." />
         ) : visibleProducts.length === 0 ? (
@@ -926,8 +949,8 @@ export function ManagerInventoryBrowser({
       </footer>
 
       <EditProductModal key={selectedProduct?.id ?? "empty"} product={selectedProduct} action={updateAction} onClose={() => setSelectedProductId(null)} onSaved={handleSaved} />
-      {stockFeaturesEnabled && stockDialog && stockDialogProduct && stockDialog.mode === "transfer" ? <StockTransferDialog key={`${stockDialog.productId}-${stockDialog.location}`} product={stockDialogProduct} stock={locations[stockDialog.productId] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }} initialLocation={stockDialog.location} onClose={() => setStockDialog(null)} onSuccess={text => setMessage({ tone: "success", text })} /> : null}
-      {stockFeaturesEnabled && stockDialog && stockDialogProduct && stockDialog.mode === "history" ? <StockMovementHistoryDialog key={stockDialog.productId} product={stockDialogProduct} onClose={() => setStockDialog(null)} /> : null}
+      {stockFeaturesEnabled && stockDialog && stockDialogProduct && stockDialog.mode === "transfer" ? <StockTransferDialog key={`${stockDialog.productId}-${stockDialog.location}`} product={stockDialogProduct} stock={locations[stockDialog.productId] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }} initialLocation={stockDialog.location} demoTransfer={demo?.transfer} onClose={() => setStockDialog(null)} onSuccess={text => setMessage({ tone: "success", text })} /> : null}
+      {stockFeaturesEnabled && stockDialog && stockDialogProduct && stockDialog.mode === "history" ? <StockMovementHistoryDialog key={stockDialog.productId} product={stockDialogProduct} demoEvents={demo?.events.filter(event => event.product_id === stockDialog.productId)} onClose={() => setStockDialog(null)} /> : null}
       {listManageProduct && <ManageInventoryProductPopup key={listManageProduct.id} product={listManageProduct} stock={locations[listManageProduct.id] ?? { bank: 0, floor: 0, reserved: 0, total: 0 }} packageEnabled={stockFeaturesEnabled}
         onClose={() => setListManageProductId(null)}
         onEdit={id => { setListManageProductId(null); setSelectedProductId(id); }}
@@ -935,7 +958,7 @@ export function ManagerInventoryBrowser({
         visibilityAction={visibilityAction} archiveAction={archiveAction}
         onProductArchived={(id, text) => { setListManageProductId(null); handleProductArchived(id, text); }}
         onVisibilityChanged={handleVisibilityChanged} />}
-      {packageProduct && <PackageProductDialog key={packageProduct.id} product={packageProduct.managerProduct} products={localProducts} configurations={packagingConfigurations} locations={locations} onClose={() => setPackageProductId(null)} onSuccess={text => setMessage({ tone: "success", text })} />}
+      {packageProduct && <PackageProductDialog key={packageProduct.id} product={packageProduct.managerProduct} products={localProducts} configurations={packagingConfigurations} locations={locations} demo={demo?.packaging} onClose={() => setPackageProductId(null)} onSuccess={text => setMessage({ tone: "success", text })} />}
     </main>
   );
 }

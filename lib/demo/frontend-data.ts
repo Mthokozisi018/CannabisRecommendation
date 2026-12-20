@@ -54,6 +54,27 @@ const sourceProducts: Array<[string, string, string, number, number, string?, nu
   ["Sample Sativa Disposable Vape", "Vape Cartridges", "Disposable Vape", 340, 13, "Sativa"],
   ["Sample Indica Disposable Vape", "Vape Cartridges", "Disposable Vape", 340, 14, "Indica"],
   ["Sample Hybrid Disposable Vape", "Vape Cartridges", "Disposable Vape", 340, 11, "Hybrid"]
+  ,["Citrus Sunrise", "Flower", "Sativa", 125, 6, "Indoor"]
+  ,["Moonlight Mint", "Flower", "Indica", 135, 0, "Greenhouse"]
+  ,["Forest Haze", "Flower", "Hybrid", 115, 42, "Outdoor"]
+  ,["Amber Dream", "Flower", "Sativa", 110, 8, "Greenhouse"]
+  ,["Velvet Sky", "Flower", "Indica", 145, 37, "Indoor"]
+  ,["Silver Leaf", "Flower", "Hybrid", 105, 55, "Outdoor"]
+  ,["Citrus Sunrise Pack", "Flower", "Sativa", 375, 12, "Indoor", 3.5]
+  ,["Forest Haze Pack", "Flower", "Hybrid", 300, 9, "Outdoor", 3.5]
+  ,["Velvet Sky Pack", "Flower", "Indica", 420, 5, "Indoor", 3.5]
+  ,["Amber Dream Pre-Roll", "Pre-Rolls", "Sativa", 55, 18, "Greenhouse"]
+  ,["Moonlight Mint Pre-Roll", "Pre-Rolls", "Indica", 60, 0, "Indoor"]
+  ,["Forest Haze Pre-Roll", "Pre-Rolls", "Hybrid", 45, 24, "Outdoor"]
+  ,["Honey Gummies", "Edibles", "Gummies", 95, 7]
+  ,["Cocoa Bites", "Edibles", "Chocolates", 105, 15]
+  ,["Mint Cookie", "Edibles", "Cookies", 75, 3]
+  ,["Sparkling Citrus", "Edibles", "Drinks", 60, 19]
+  ,["Pocket Grinder", "Accessories", "Grinders", 115, 6]
+  ,["Glass Pipe", "Accessories", "Pipes", 155, 12]
+  ,["Rolling Tray", "Accessories", "Trays", 90, 0]
+  ,["Citrus Cartridge", "Vape Cartridges", "Vape Cartridge", 295, 14, "Sativa"]
+  ,["Mint Disposable", "Vape Cartridges", "Disposable Vape", 355, 8, "Indica"]
 ];
 
 const categorySlug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -67,16 +88,18 @@ export const baselineProducts: ReceptionistProduct[] = sourceProducts.map(([name
   description: `${name} demonstration product. Product details and transactions are simulated.`,
   imageUrl: null,
   imagePath: null,
+  barcode: index % 3 ? null : `260000${String(index + 1).padStart(7, "0")}`,
+  barcodeActive: true,
   sizeLabel: categoryName === "Flower" ? packageSizeGrams ? `${packageSizeGrams}g pack` : "1g" : categoryName === "Pre-Rolls" ? "1 pre-roll" : null,
   packageSizeGrams: packageSizeGrams ?? null,
   strainType: categoryName === "Vape Cartridges" ? cultivationType ?? null : subcategory,
   sellingPrice,
   productStatus: "active",
-  isVisibleOnPos: true,
+  isVisibleOnPos: index % 17 !== 9,
   isActive: true,
   isNew: false,
   quantityAvailable,
-  lowStockThreshold: 10
+  lowStockThreshold: index % 11 === 0 ? 10 : 5
 }));
 
 export const baselineSuppliers = [

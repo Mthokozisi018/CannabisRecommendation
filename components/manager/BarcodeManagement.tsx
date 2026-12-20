@@ -45,9 +45,10 @@ function BarcodePreview({ value }: { value: string }) {
   return <div className="max-w-full overflow-x-auto rounded-xl bg-white p-2"><svg ref={svgRef} role="img" aria-label={`Code 128 barcode ${value}`} className="mx-auto max-w-full" /></div>;
 }
 
-export function BarcodeManagement({ products, onProductChanged }: {
+export function BarcodeManagement({ products, onProductChanged, demo }: {
   products: ManagerInventoryProduct[];
   onProductChanged: (id: string, update: Pick<ManagerInventoryProduct, "barcode" | "barcode_active" | "barcode_source">) => void;
+  demo?: { generate: () => string; save: (id: string, barcode: string, source: "manufacturer" | "internal") => { ok: boolean; message: string; barcode: string; barcodeSource: "manufacturer" | "internal" }; setActive: (id: string, active: boolean) => { ok: boolean; message: string } };
 }) {
   const sellable = useMemo(() => products.filter(product => product.product_status === "active" && product.is_visible_on_pos !== false), [products]);
   const [mode, setMode] = useState<Mode>(null);
@@ -135,7 +136,7 @@ export function BarcodeManagement({ products, onProductChanged }: {
     if (problem) { setNotice({ ok: false, text: problem }); return; }
     startTransition(async () => {
       const source = mode === "generate" || (mode === "manage" && value === selected.barcode && selected.barcode_source === "internal") ? "internal" : "manufacturer";
-      const result = await saveProductBarcodeAction(selected.id, value, source);
+      const result = demo ? demo.save(selected.id, value, source) : await saveProductBarcodeAction(selected.id, value, source);
       setNotice({ ok: result.ok, text: result.ok && mode === "register" ? "Barcode successfully assigned to the selected product." : result.message });
       if (result.ok) {
         onProductChanged(selected.id, { barcode: result.barcode, barcode_active: true, barcode_source: result.barcodeSource });
@@ -149,7 +150,7 @@ export function BarcodeManagement({ products, onProductChanged }: {
   function changeActive(active: boolean) {
     if (!selected) return;
     startTransition(async () => {
-      const result = await setProductBarcodeActiveAction(selected.id, active);
+      const result = demo ? demo.setActive(selected.id, active) : await setProductBarcodeActiveAction(selected.id, active);
       setNotice({ ok: result.ok, text: result.message });
       if (result.ok) onProductChanged(selected.id, { barcode: selected.barcode, barcode_active: active, barcode_source: selected.barcode_source });
     });
@@ -157,7 +158,7 @@ export function BarcodeManagement({ products, onProductChanged }: {
 
   function generate() {
     startTransition(async () => {
-      const result = await generateInternalBarcodeAction();
+      const result = demo ? { ok: true, barcode: demo.generate(), message: "Demonstration barcode generated." } : await generateInternalBarcodeAction();
       if (result.ok) { setGenerated(result.barcode); setNotice(null); }
       else setNotice({ ok: false, text: result.message });
     });
@@ -189,7 +190,7 @@ export function BarcodeManagement({ products, onProductChanged }: {
     <div className="mt-3 max-w-full overflow-x-auto rounded-xl border border-emerald-300/20"><table className="w-full min-w-[690px] border-collapse text-left text-sm"><thead className="bg-[#0b4730] text-white"><tr>{["Product", "Category", "Packaging", "Barcode", "Status", "Action"].map(label => <th key={label} className="px-3 py-2.5 font-bold">{label}</th>)}</tr></thead><tbody>{visible.map(product => { const currentStatus = barcodeProductStatus(product); return <tr key={product.id} className="border-t border-emerald-300/15 text-white/90"><td className="px-3 py-2 font-semibold">{product.product_name}</td><td className="px-3 py-2">{product.category}</td><td className="px-3 py-2">{packaging(product)}</td><td className="px-3 py-2 font-mono text-xs">{product.barcode || "Not Assigned"}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-1 text-xs font-bold ${currentStatus === "active" ? "bg-emerald-700/65 text-emerald-100" : currentStatus === "inactive" ? "bg-amber-700/40 text-amber-100" : "bg-white/10 text-white/65"}`}>{currentStatus === "active" ? "Active" : currentStatus === "inactive" ? "Inactive" : "Missing"}</span></td><td className="px-3 py-1.5"><button className={`${button} min-h-8 py-1 text-xs`} onClick={() => open(currentStatus === "missing" ? "register" : "manage", product)}>{currentStatus === "missing" ? "Assign Barcode" : "Manage"}</button></td></tr>; })}</tbody></table>{!visible.length && <p className="px-4 py-8 text-center text-sm text-white/60">No products match these barcode filters.</p>}</div>
     <div className="mt-3 flex items-center justify-between gap-2 text-sm text-white/65"><span>{filtered.length} products</span><div className="flex items-center gap-2"><button className={button} disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous barcode page"><ChevronLeft size={16} /></button><span>Page {Math.min(page, pageCount)} of {pageCount}</span><button className={button} disabled={page >= pageCount} onClick={() => setPage(page + 1)} aria-label="Next barcode page"><ChevronRight size={16} /></button></div></div>
     {mode && <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-black/75 p-3 backdrop-blur-sm" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setMode(null); }}><section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="barcode-dialog-title" className="my-auto w-full max-w-xl rounded-[20px] border border-emerald-300/35 bg-[linear-gradient(145deg,#0c3020,#06160f)] p-5 text-white shadow-[0_30px_80px_rgba(0,0,0,.6)] sm:p-6"><div className="flex items-center justify-between gap-2"><h3 id="barcode-dialog-title" className="text-xl font-extrabold">{mode === "test" ? "Test Your Barcode Scanner" : mode === "generate" ? "Generate Barcode" : mode === "manage" ? "Manage Barcode" : "Register Barcode"}</h3><button className={button} onClick={() => setMode(null)} aria-label="Close barcode dialog"><X size={18} /></button></div>
-      {mode === "test" ? <ManagerBarcodeScannerTest /> : <div className="mt-4 space-y-4">
+      {mode === "test" ? <ManagerBarcodeScannerTest demoLookup={demo ? barcode => { const product = products.find(item => item.barcode === barcode && item.barcode_active !== false); return product ? { ok: true, barcode, productName: product.product_name, category: product.category, packageSizeGrams: product.package_size_grams ?? null, message: "Demonstration barcode found." } : { ok: false, barcode, message: "Barcode not found in demonstration inventory." }; } : undefined} /> : <div className="mt-4 space-y-4">
         {mode === "register" || mode === "generate" ? <>
           <label className="block text-sm font-semibold">Select Category
             <select className={`${field} mt-1`} value={category} onChange={e => { setCategory(e.target.value as ProductCategory | ""); setSubcategory(""); setProductKey(""); setSelectedId(""); setBarcode(""); setGenerated(""); setNotice(null); }}>
