@@ -5,6 +5,7 @@ import { BarChart3, Boxes, Crown, RotateCcw, ShoppingCart } from "lucide-react";
 import { DashboardBackdrop } from "@/components/DashboardBackdrop";
 import { ManagerWelcomePanel } from "@/components/manager/ManagerWelcomePanel";
 import { ManagerDashboardActions } from "@/components/manager/ManagerDashboardActions";
+import { ManagerSalesOverviewUI } from "@/components/manager/ManagerSalesOverviewUI";
 import { DemoFranchiseHome } from "@/components/demo/DemoFranchiseHome";
 import { ReceptionistPOS } from "@/components/receptionist/pos/ReceptionistPOS";
 import type { CartItem, SelectedPOSCustomer } from "@/components/receptionist/pos/pos-types";
@@ -14,6 +15,9 @@ import franchiseStyles from "@/components/franchise/Franchise.module.css";
 import { categoryButtonOrder } from "@/lib/manager/options";
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
 import { baselineProducts, baselineReceipts, baselineSales, baselineSuppliers, type DemoSale } from "@/lib/demo/frontend-data";
+import { buildDemoCustomerOverview, buildDemoSalesReport, demoRevenueToday, demoSalesFilters } from "@/lib/demo/sales-report";
+import { buildManagerSalesReportDefinition } from "@/lib/manager/sales-report-definition";
+import { renderGreenChoiceReportCore } from "@/lib/pdf/report-template-core";
 
 type Role = "Manager" | "Receptionist" | "Franchise Admin";
 type Section = "overview" | "inventory" | "suppliers" | "sales" | "pos" | "stores" | "add-stock" | "staff" | "orders";
@@ -38,6 +42,7 @@ export function FrontendDemo() {
   const categories = useMemo(() => ["All", ...new Set(products.map((item) => item.categoryName))], [products]);
   const visible = products.filter((item) => (category === "All" || item.categoryName === category) && `${item.name} ${item.subcategory}`.toLowerCase().includes(query.toLowerCase()));
   const totalSales = sales.reduce((total, item) => total + item.total, 0);
+  const salesToday = demoRevenueToday(receipts);
   const managerHome = role === "Manager" && section === "overview";
 
   function reset() {
@@ -117,6 +122,22 @@ export function FrontendDemo() {
     </main>;
   }
 
+  if (role === "Manager" && section === "sales") {
+    return <ManagerSalesOverviewUI initialReport={buildDemoSalesReport(receipts, demoSalesFilters())} demo={{
+      buildReport: (filters, includeAll) => buildDemoSalesReport(receipts, filters, includeAll),
+      buildCustomers: (input) => buildDemoCustomerOverview(receipts, input),
+      exportPdf: async (filters) => {
+        const report = buildDemoSalesReport(receipts, filters, true);
+        const response = await fetch("/branding/greenchoice-logo.png");
+        if (!response.ok) throw new Error("Demo logo unavailable");
+        const bytes = await renderGreenChoiceReportCore(buildManagerSalesReportDefinition({ report, storeName: "GreenChoice Demo Store", generatedAt: new Date() }), new Uint8Array(await response.arrayBuffer()));
+        return new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+      },
+      receipts, amendReceipt: amendDemoReceipt, onBack: () => setSection("overview"),
+      controls: <details className="fixed bottom-4 right-4 z-50 rounded-xl border border-lime-300/40 bg-black/85 text-white shadow-xl"><summary className="cursor-pointer list-none px-4 py-2 text-xs font-bold text-lime-300">Live Demo</summary><div className="absolute bottom-full right-0 mb-2 flex w-56 flex-col gap-2 rounded-xl border border-white/20 bg-[#07140d] p-3"><label htmlFor="demo-sales-role">Switch Role</label><select id="demo-sales-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded border border-white/25 bg-[#0b1b13] p-2"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="rounded border border-white/25 p-2 text-left">Reset Demo</button><a href="https://greenchoice-website.vercel.app/contact" className="rounded border border-white/25 p-2">Send Enquiry</a></div></details>
+    }} />;
+  }
+
   if (role === "Franchise Admin" && section === "overview") {
     return <main className={franchiseStyles.shell}>
       <DashboardBackdrop variant="manager" image="/images/franchise/dashboard-wallpaper.webp" />
@@ -143,7 +164,7 @@ export function FrontendDemo() {
         <p role="status" className={managerHome ? "sr-only" : "mt-3 rounded-lg border border-lime-300/25 bg-black/50 px-4 py-2 text-sm text-white/80"}>{notice}</p>
         {role !== "Manager" && <nav aria-label="Demo pages" className="my-6 flex flex-wrap gap-2">{navigation.map(([id, label, Icon]) => <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold backdrop-blur ${section === id ? "border-lime-300 bg-lime-400/20 text-lime-100" : "border-white/20 bg-black/55 hover:border-lime-300/60"}`}><Icon size={18} />{label}</button>)}</nav>}
 
-        {managerHome && <><ManagerWelcomePanel greeting="Good morning," managerName="Manager" roleLabel="Store Manager" totalSalesToday={totalSales} /><ManagerDashboardActions pendingOrdersEnabled pendingOrderCount={0} hrefOverrides={{ orders: "/demo", products: "/demo", inventory: "/demo", suppliers: "/demo", staff: "/demo", sales: "/demo", serve: "/demo" }} onAction={openManagerAction} /></>}
+        {managerHome && <><ManagerWelcomePanel greeting="Good morning," managerName="Manager" roleLabel="Store Manager" totalSalesToday={salesToday} /><ManagerDashboardActions pendingOrdersEnabled pendingOrderCount={0} hrefOverrides={{ orders: "/demo", products: "/demo", inventory: "/demo", suppliers: "/demo", staff: "/demo", sales: "/demo", serve: "/demo" }} onAction={openManagerAction} /></>}
 
         {section === "orders" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="text-2xl font-black">Pending Orders</h2><p className="mt-3 text-white/70">There are no pending demonstration orders. Completed simulated sales appear in Sales Overview.</p><button onClick={() => setSection("sales")} className="mt-5 rounded-lg border border-lime-300/50 px-4 py-2">Open Sales Overview</button></section>}
 

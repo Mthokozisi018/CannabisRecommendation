@@ -12,6 +12,9 @@ import type { ManagerSalesReport, SalesReportFilters } from "@/lib/manager/sales
 import { netSaleCents } from "@/lib/sales-money";
 import { getProductImage } from "@/lib/product-images";
 import { ManagerCustomerPurchaseModal } from "@/components/manager/ManagerCustomerPurchaseModal";
+import type { POSReceipt } from "@/lib/pos-receipt";
+import type { POSPayment } from "@/lib/pos-payment";
+import type { CustomerPurchaseOverview, CustomerPurchaseOverviewInput } from "@/lib/manager/customer-purchase-overview";
 
 function formatRand(value: number) {
   return `R ${value.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\u00a0/g, " ")}`;
@@ -41,9 +44,20 @@ const controlClass = groupedTableStyles.control;
 const tabletControlClass = "md:h-9 md:min-w-0 md:rounded-lg md:border md:px-1.5 md:text-[11px] xl:h-12 xl:rounded-xl xl:border-2 xl:px-3 xl:text-sm";
 const filterLabelClass = "flex min-w-0 flex-col gap-2 text-xs font-black uppercase tracking-wider text-white/70 md:gap-1 md:text-[10px] md:tracking-normal xl:gap-2 xl:text-xs xl:tracking-wider";
 
-export function ManagerSalesOverviewUI({ initialReport }: { initialReport: ManagerSalesReport; storeName?: string; managerName?: string }) {
-  const [report, setReport] = useState(initialReport);
+export type DemoSalesAdapter = {
+  buildReport: (filters: SalesReportFilters, includeAll?: boolean) => ManagerSalesReport;
+  buildCustomers: (input: CustomerPurchaseOverviewInput) => CustomerPurchaseOverview;
+  exportPdf: (filters: SalesReportFilters) => Promise<Blob>;
+  receipts: POSReceipt[];
+  amendReceipt: (input: { saleId: string; kind: "payment_correction" | "refund"; payment: POSPayment; reason: string }) => POSReceipt | null;
+  onBack: () => void;
+  controls: React.ReactNode;
+};
+
+export function ManagerSalesOverviewUI({ initialReport, demo }: { initialReport: ManagerSalesReport; storeName?: string; managerName?: string; demo?: DemoSalesAdapter }) {
+  const [serverReport, setReport] = useState(initialReport);
   const [filters, setFilters] = useState<SalesReportFilters>(initialReport.filters);
+  const report = demo ? demo.buildReport(filters) : serverReport;
   const [searchDraft, setSearchDraft] = useState(initialReport.filters.search);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -59,7 +73,7 @@ export function ManagerSalesOverviewUI({ initialReport }: { initialReport: Manag
     setFilters(next);
     setLoadError("");
     startTransition(async () => {
-      const result = await refreshManagerSalesReport(next);
+      const result = demo ? { ok: true as const, report: demo.buildReport(next) } : await refreshManagerSalesReport(next);
       if (id !== requestId.current) return;
       if (!result.ok) { setLoadError(result.message); return; }
       setReport(result.report);
@@ -80,9 +94,13 @@ export function ManagerSalesOverviewUI({ initialReport }: { initialReport: Manag
   async function exportPdf() {
     setExportState("working");
     try {
-      const response = await fetch("/api/dashboard/manager/sales/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filters) });
-      if (!response.ok) throw new Error("export failed");
-      const blob = await response.blob();
+      let blob: Blob;
+      if (demo) blob = await demo.exportPdf(filters);
+      else {
+        const response = await fetch("/api/dashboard/manager/sales/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(filters) });
+        if (!response.ok) throw new Error("export failed");
+        blob = await response.blob();
+      }
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -105,7 +123,7 @@ export function ManagerSalesOverviewUI({ initialReport }: { initialReport: Manag
       <div className="relative z-10">
         <main aria-label="Manager Sales Overview" className="mx-auto max-w-[1360px] px-4 pb-4 pt-1 sm:px-8">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:grid lg:grid-cols-[max-content_minmax(0,1fr)_max-content] lg:gap-x-4">
-            <Link href="/dashboard/manager" className="order-1 inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-[#72d943] px-4 py-2 text-sm font-extrabold text-[#9ee57d] transition hover:border-[#9ee57d] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9ee57d]"><ArrowLeft size={18} /> Back to manager dashboard</Link>
+            {demo ? <button type="button" onClick={demo.onBack} className="order-1 inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-[#72d943] px-4 py-2 text-sm font-extrabold text-[#9ee57d] transition hover:border-[#9ee57d] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9ee57d]"><ArrowLeft size={18} /> Back to manager dashboard</button> : <Link href="/dashboard/manager" className="order-1 inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-[#72d943] px-4 py-2 text-sm font-extrabold text-[#9ee57d] transition hover:border-[#9ee57d] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9ee57d]"><ArrowLeft size={18} /> Back to manager dashboard</Link>}
             <button type="button" onClick={exportPdf} disabled={isPending || exportState === "working"} className="order-2 inline-flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-[#72d943] lg:order-3 bg-[#72d943] px-5 font-black text-[#071007] shadow-lg disabled:cursor-wait disabled:opacity-65"><Download size={18} />{exportState === "working" ? "Preparing PDF…" : "Export filtered PDF"}</button>
             <h1 className="order-3 mx-auto w-full max-w-[650px] leading-none lg:order-2" aria-label="Sales Overview">
               <svg className="block h-auto w-full" viewBox="40 170 2090 410" aria-hidden="true" focusable="false">
@@ -154,7 +172,7 @@ export function ManagerSalesOverviewUI({ initialReport }: { initialReport: Manag
                   <ChevronDown className={`text-[#72d943] transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
                 </button>
                 {expanded && <div id={detailsId} className={groupedTableStyles.detail}>
-                  {transaction.hasRelevantHistory && <TransactionDetailsButton saleId={transaction.saleId} onUpdated={() => load(filters)} variant="danger" />}
+                  {transaction.hasRelevantHistory && <TransactionDetailsButton saleId={transaction.saleId} onUpdated={() => load(filters)} variant="danger" demoReceipts={demo?.receipts} onDemoAmendReceipt={demo?.amendReceipt} />}
                   {transaction.refundedAmount > 0 && <p className="text-red-300">Refunded {formatRand(transaction.refundedAmount)} | Net revenue {formatRand(transaction.recordedTotal - transaction.refundedAmount)}</p>}
                   {transaction.needsReconciliation && <p className="mb-4 rounded-lg border-2 border-amber-500 bg-[#2a1d08] p-3 text-sm font-bold text-amber-100">The recorded sale total differs from the item subtotal. The recorded total remains authoritative.</p>}
                   <div className="overflow-x-auto"><table className={groupedTableStyles.itemTable}><thead><tr className={groupedTableStyles.itemHeader}><th className="border-y-2 border-l-2 border-[#405347] p-3">Product</th><th className="border-y-2 border-[#405347] p-3">Category</th><th className="border-y-2 border-[#405347] p-3">Subcategory</th><th className="border-y-2 border-[#405347] p-3 text-right">Quantity</th><th className="border-y-2 border-[#405347] p-3 text-right">Unit price</th><th className="border-y-2 border-r-2 border-[#405347] p-3 text-right">Subtotal</th></tr></thead><tbody>{transaction.items.length ? transaction.items.map((item, index) => <tr key={`${item.product}-${index}`} className={groupedTableStyles.itemRow}><td className="border-b-2 border-l-2 border-[#28362d] p-3 font-bold"><div className="flex items-center gap-3"><span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg border border-[#405347] bg-[#14251a]"><Image src={getProductImage({ category: item.category, subcategory: item.subcategory, cultivationType: item.cultivationType })} alt="" width={44} height={44} className="h-full w-full object-cover" /></span><span>{item.product}</span></div></td><td className="border-b-2 border-[#28362d] p-3">{item.category}</td><td className="border-b-2 border-[#28362d] p-3"><div className="flex min-w-[180px] items-center justify-between gap-3"><span>{item.subcategory}</span>{item.category.trim().toLowerCase() === "flower" && <span className={`whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${item.cultivationType ? "border-[#72d943]/70 bg-[#173d26] text-[#b8f09f]" : "border-[#66736a] bg-[#1d2920] text-[#b6c1b8]"}`}>{item.cultivationType ?? "Not recorded"}</span>}</div></td><td className="border-b-2 border-[#28362d] p-3 text-right">{item.quantity}</td><td className="border-b-2 border-[#28362d] p-3 text-right">{formatRand(item.unitPrice)}</td><td className="border-b-2 border-r-2 border-[#28362d] p-3 text-right font-black text-[#9ee57d]">{formatRand(item.subtotal)}</td></tr>) : <tr><td colSpan={6} className="border-2 border-t-0 border-[#28362d] bg-[#090e0a] p-4 text-center text-white/60">Item details are unavailable for this historical sale.</td></tr>}</tbody></table></div>
@@ -164,8 +182,9 @@ export function ManagerSalesOverviewUI({ initialReport }: { initialReport: Manag
             })}
           </section>
           <nav aria-label="Sales pages" className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-white/60">Page {filters.page} of {report.totalPages} · 10 grouped transactions per page</p><div className="flex gap-2"><button type="button" disabled={isPending || filters.page <= 1} onClick={() => load({ ...filters, page: filters.page - 1 })} className="inline-flex h-11 items-center gap-1 rounded-xl border-2 border-[#405347] bg-[#0a100c] px-3 font-black disabled:opacity-40"><ChevronLeft size={18} /> Previous</button><button type="button" disabled={isPending || filters.page >= report.totalPages} onClick={() => load({ ...filters, page: filters.page + 1 })} className="inline-flex h-11 items-center gap-1 rounded-xl border-2 border-[#405347] bg-[#0a100c] px-3 font-black disabled:opacity-40">Next <ChevronRight size={18} /></button></div></nav>
-          {customersOpen && <ManagerCustomerPurchaseModal key={JSON.stringify(report.filters)} filters={report.filters} onClose={closeCustomers} />}
+          {customersOpen && <ManagerCustomerPurchaseModal key={JSON.stringify(report.filters)} filters={report.filters} onClose={closeCustomers} demoLoader={demo?.buildCustomers} />}
         </main>
+        {demo?.controls}
       </div>
     </div>
   );

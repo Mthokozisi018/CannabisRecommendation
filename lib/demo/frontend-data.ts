@@ -1,5 +1,6 @@
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
 import type { POSReceipt } from "@/lib/pos-receipt";
+import { datePartsInTimeZone } from "@/lib/manager/report-calendar";
 
 // Only product names, category, price and stock counts were selected from the
 // source store. IDs, people, notes, payments and remote image URLs are excluded.
@@ -85,25 +86,47 @@ export const baselineSuppliers = [
 ];
 
 export type DemoSale = { id: string; date: string; total: number; items: number; method: string };
-export const baselineSales: DemoSale[] = [
-  { id: "SALE-1001", date: "2026-12-16", total: 420, items: 3, method: "Cash" },
-  { id: "SALE-1002", date: "2026-12-17", total: 185, items: 2, method: "Card (simulated)" },
-  { id: "SALE-1003", date: "2026-12-18", total: 300, items: 2, method: "Cash" }
-];
 
-export const baselineReceipts: POSReceipt[] = baselineSales.map((sale) => ({
-  id: sale.id,
-  checkout_id: `demo-${sale.id}`,
-  created_at: `${sale.date}T10:00:00+02:00`,
-  subtotal: sale.total,
-  total: sale.total,
-  payment_method: sale.method.startsWith("Card") ? "card" : "cash",
-  cash_amount: sale.method.startsWith("Card") ? 0 : sale.total,
-  card_amount: sale.method.startsWith("Card") ? sale.total : 0,
-  refunded_amount: 0,
-  version: 1,
-  payment_provider: null,
-  customer: { full_name: "Demo Customer", phone_display: "082 000 0000" },
-  items: [{ id: `${sale.id}-item`, product_name_snapshot: "Demonstration purchase", category_snapshot: "Flower", strain_snapshot: null, cultivation_snapshot: null, image_snapshot: "/placeholder-images/Flower.png", quantity: sale.items, unit_price: sale.total / sale.items, line_total: sale.total }],
-  events: []
-}));
+const fictionalCustomers = [
+  ["Zanele Mokoena", "081 555 0101"], ["Sipho Dlamini", "081 555 0102"],
+  ["Aisha Patel", "081 555 0103"], ["Thandi Ndlovu", "081 555 0104"],
+  ["Daniel Jacobs", "081 555 0105"], ["Nomsa Khumalo", "081 555 0106"],
+  ["Peter van der Merwe", "081 555 0107"], ["Lebo Molefe", "081 555 0108"],
+  ["Mia Williams", "081 555 0109"], ["Kabelo Maseko", "081 555 0110"],
+  ["Fatima Ismail", "081 555 0111"], ["Johan Botha", "081 555 0112"]
+] as const;
+
+// Fictional, deterministic demo history spanning several weeks, months and years.
+// Dates are anchored to the visitor's current local day so the live KPI cards stay useful.
+export const baselineReceipts: POSReceipt[] = Array.from({ length: 58 }, (_, index) => {
+  const dayOffsets = [0, 1, 2, 4, 5, 6, 8, 10, 12, 15, 18, 20, 23, 27, 31, 35, 39, 44, 50, 56, 63, 70, 80, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 320, 340, 365, 385, 410, 440, 470, 500, 530, 560, 590, 620, 650, 680, 710, 740, 770, 800, 830, 860];
+  const today = new Date();
+  const local = datePartsInTimeZone(today);
+  const date = new Date(Date.UTC(local.year, local.month - 1, local.day - dayOffsets[index], 8 + index % 10, (index * 7) % 60));
+  const selected = [index * 5 % baselineProducts.length, (index * 7 + 9) % baselineProducts.length, (index * 11 + 13) % baselineProducts.length].slice(0, 1 + index % 3);
+  const items = selected.map((productIndex, itemIndex) => {
+    const product = baselineProducts[productIndex];
+    const quantity = 1 + (index + itemIndex) % 3;
+    return { id: `DEMO-HIST-${index + 1}-${itemIndex + 1}`, product_name_snapshot: product.name, category_snapshot: product.categoryName, strain_snapshot: product.subcategory, cultivation_snapshot: product.cultivationType, image_snapshot: null, quantity, unit_price: product.sellingPrice, line_total: quantity * product.sellingPrice };
+  });
+  const total = items.reduce((sum, item) => sum + item.line_total, 0);
+  const method = (["cash", "card", "split"] as const)[index % 3];
+  const cashAmount = method === "cash" ? total : method === "split" ? Math.floor(total / 2) : 0;
+  const cardAmount = total - cashAmount;
+  const refundedAmount = index % 17 === 9 ? total : index % 19 === 6 ? items[0].line_total : 0;
+  const [fullName, phone] = fictionalCustomers[index % fictionalCustomers.length];
+  const correction = index % 13 === 7;
+  const payment = { method, cashAmount, cardAmount };
+  return {
+    id: `DEMO-HIST-${String(index + 1).padStart(4, "0")}`, checkout_id: `demo-history-${index + 1}`, created_at: date.toISOString(),
+    subtotal: total, total, payment_method: method, cash_amount: cashAmount, card_amount: cardAmount, refunded_amount: refundedAmount,
+    version: 1 + Number(correction) + Number(refundedAmount > 0), payment_provider: null,
+    customer: { full_name: fullName, phone_display: phone }, items,
+    events: [
+      ...(correction ? [{ id: `correction-${index}`, kind: "payment_correction", reason: "Customer requested a different payment method", actor_name: "Demo Receptionist", created_at: date.toISOString(), before_payment: { method: "cash" as const, cashAmount: total, cardAmount: 0 }, after_payment: payment, amount: 0 }] : []),
+      ...(refundedAmount ? [{ id: `refund-${index}`, kind: "refund", reason: "Demonstration return", actor_name: "Demo Receptionist", created_at: date.toISOString(), before_payment: payment, after_payment: payment, amount: refundedAmount }] : [])
+    ]
+  };
+});
+
+export const baselineSales: DemoSale[] = baselineReceipts.map((receipt) => ({ id: receipt.id, date: receipt.created_at.slice(0, 10), total: receipt.total - receipt.refunded_amount, items: receipt.items.reduce((sum, item) => sum + item.quantity, 0), method: receipt.payment_method || "Cash" }));

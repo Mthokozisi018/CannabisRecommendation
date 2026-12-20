@@ -11,7 +11,7 @@ function formatRand(value: number) {
   return `R ${value.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\u00a0/g, " ")}`;
 }
 
-export function ManagerCustomerPurchaseModal({ filters, onClose }: { filters: SalesReportFilters; onClose: () => void }) {
+export function ManagerCustomerPurchaseModal({ filters, onClose, demoLoader }: { filters: SalesReportFilters; onClose: () => void; demoLoader?: (input: CustomerPurchaseOverviewInput) => CustomerPurchaseOverview }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -37,7 +37,7 @@ export function ManagerCustomerPurchaseModal({ filters, onClose }: { filters: Sa
 
   useEffect(() => {
     let active = true;
-    refreshManagerCustomerPurchaseOverview({ filters: { ...filters, page: 1 }, search, sort, page })
+    (demoLoader ? Promise.resolve({ ok: true as const, overview: demoLoader({ filters: { ...filters, page: 1 }, search, sort, page }) }) : refreshManagerCustomerPurchaseOverview({ filters: { ...filters, page: 1 }, search, sort, page }))
       .then((result) => {
         if (!active) return;
         if (result.ok) { setOverview(result.overview); setError(""); }
@@ -46,7 +46,7 @@ export function ManagerCustomerPurchaseModal({ filters, onClose }: { filters: Sa
       .catch(() => { if (active) setError("Customer purchases could not be loaded. Please try again."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [filters, search, sort, page]);
+  }, [filters, search, sort, page, demoLoader]);
 
   function changeSort(field: "purchases" | "spent") {
     setLoading(true);
