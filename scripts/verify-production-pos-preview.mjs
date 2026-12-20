@@ -19,7 +19,7 @@ try {
   await description.waitFor();
   if (await description.getByText('Selling price (R)').count()) throw new Error('POS More Info opened the inventory price editor');
   if (!(await description.getByText('Durban Poison').first().isVisible())) throw new Error('Production product description modal did not open');
-  await page.waitForTimeout(650);
+  await description.locator('img').first().evaluate(image => image.complete ? Promise.resolve() : new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }); }));
   await description.screenshot({ path: 'artifacts/demo-production-product-description.png' });
   await description.getByRole('button', { name: /Close product information/ }).click();
   await page.screenshot({ path: 'artifacts/demo-production-pos-preview.png', fullPage: true });
