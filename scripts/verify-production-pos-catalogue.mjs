@@ -34,7 +34,7 @@ try {
         }
       }
     } else if (category === 'Edibles') {
-      for (const kind of ['Gummies', 'Chocolates', 'Cookies', 'Brownies']) {
+      for (const kind of ['Gummies', 'Chocolates', 'Cookies', 'Brownies', 'Drinks']) {
         await page.getByRole('button', { name: new RegExp(`^${kind}\\d+`) }).first().click();
         if (!(await page.getByRole('button', { name: 'Add to cart', exact: true }).count())) throw new Error(`Empty Edibles ${kind}`);
       }

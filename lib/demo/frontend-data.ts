@@ -41,6 +41,7 @@ const sourceProducts: Array<[string, string, string, number, number, string?, nu
   ["Sample Gummies", "Edibles", "Gummies", 90, 21],
   ["Sample Chocolate", "Edibles", "Chocolates", 90, 18],
   ["Sample Cookie", "Edibles", "Cookies", 75, 25],
+  ["Sample Edible Drink", "Edibles", "Drinks", 65, 16],
   ["Sample Grinder", "Accessories", "Grinders", 130, 10],
   ["Sample Rolling Papers", "Accessories", "Rolling Papers", 35, 34],
   ["Sample Pipe", "Accessories", "Pipes", 110, 12],
