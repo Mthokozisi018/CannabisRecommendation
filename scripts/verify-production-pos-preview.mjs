@@ -14,6 +14,14 @@ try {
   await page.waitForTimeout(500);
   if (!(await page.getByRole('button', { name: 'Previous Transactions' }).isVisible())) throw new Error('Production transaction control missing');
   if (!(await page.getByRole('button', { name: 'Register Customer' }).first().isVisible())) throw new Error('Production customer registration control missing');
+  await page.getByRole('button', { name: 'View Durban Poison information' }).last().click();
+  const description = page.getByRole('dialog');
+  await description.waitFor();
+  if (await description.getByText('Selling price (R)').count()) throw new Error('POS More Info opened the inventory price editor');
+  if (!(await description.getByText('Durban Poison').first().isVisible())) throw new Error('Production product description modal did not open');
+  await page.waitForTimeout(650);
+  await description.screenshot({ path: 'artifacts/demo-production-product-description.png' });
+  await description.getByRole('button', { name: /Close product information/ }).click();
   await page.screenshot({ path: 'artifacts/demo-production-pos-preview.png', fullPage: true });
   if (!(await page.getByRole('button', { name: 'Add to cart', exact: true }).count())) {
     await page.getByRole('button', { name: 'Flower', exact: true }).first().click();
@@ -40,5 +48,5 @@ try {
     if (overflow > 1) throw new Error(`${name} layout overflows by ${overflow}px`);
     await responsive.close();
   }
-  console.log('PASS: production POS controls, customer selection, cash checkout, receipt, no backend requests');
+  console.log('PASS: production More Info modal, POS controls, customer selection, cash checkout, receipt, no backend requests');
 } finally { await browser.close(); }
