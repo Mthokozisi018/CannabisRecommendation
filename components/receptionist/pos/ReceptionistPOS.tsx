@@ -185,6 +185,11 @@ export function ReceptionistPOS({
   saleStoreId,
   backToDashboardHref,
   checkoutAction,
+  demoCustomers,
+  demoReceipts,
+  onDemoRegisterCustomer,
+  onDemoSale,
+  onDemoAmendReceipt,
   accountProfile,
   accountRole = "receptionist"
 }: ReceptionistPOSProps) {
@@ -462,7 +467,7 @@ export function ReceptionistPOS({
       return;
     }
 
-    if (isDemo && !checkoutAction) {
+    if (isDemo && !checkoutAction && !demoCustomers) {
       setSelectedCustomer({
         id: "00000000-0000-4000-8000-000000000001",
         firstName: "Demo",
@@ -474,7 +479,7 @@ export function ReceptionistPOS({
 
     setMessage(null);
     setCustomerDialogOpen(true);
-  }, [cart, checkoutAction, isDemo, isPending]);
+  }, [cart, checkoutAction, demoCustomers, isDemo, isPending]);
 
   const completeCheckout = useCallback((payment: POSPayment) => {
     if (isPending) return;
@@ -485,6 +490,7 @@ export function ReceptionistPOS({
     }
 
     if (isDemo && !checkoutAction) {
+      const completed = onDemoSale?.({ checkoutId, customer: selectedCustomer, payment, items: cart });
       clearSaleSnapshot();
       setCart([]);
       setSelectedProductId(null);
@@ -494,6 +500,7 @@ export function ReceptionistPOS({
       setCustomerDialogOpen(false);
       setCheckoutId(crypto.randomUUID());
       setNotice({ id: ++noticeIdRef.current, tone: "success", text: "Sale completed", dismissible: true, durationMs: SALE_COMPLETE_FEEDBACK_MS });
+      if (completed) { setNotice(null); setTransactionView({ saleId: completed.id }); }
       return;
     }
 
@@ -527,7 +534,7 @@ export function ReceptionistPOS({
       setNotice({ id: ++noticeIdRef.current, tone: "success", text: "Sale completed", dismissible: true, durationMs: SALE_COMPLETE_FEEDBACK_MS });
       if (result.saleId) { setNotice(null); setTransactionView({ saleId: result.saleId }); }
     });
-  }, [cart, checkoutAction, checkoutId, isDemo, isPending, selectedCustomer, startTransition]);
+  }, [cart, checkoutAction, checkoutId, isDemo, isPending, onDemoSale, selectedCustomer, startTransition]);
 
   const dismissNotice = useCallback(() => {
     setNotice(null);
@@ -548,7 +555,7 @@ export function ReceptionistPOS({
 
   return (
     <main className="gc-pos-page mx-auto flex min-h-screen max-w-[1920px] flex-col px-4 py-3 text-white sm:px-6">
-      {transactionView && <TransactionWorkspace saleId={transactionView.saleId} onClose={() => { setTransactionView(null); if (transactionView.saleId) cancelSale(); }} />}
+      {transactionView && <TransactionWorkspace saleId={transactionView.saleId} demoReceipts={demoReceipts} onDemoAmendReceipt={onDemoAmendReceipt} onClose={() => { setTransactionView(null); if (transactionView.saleId) cancelSale(); }} />}
       <header className="gc-pos-header grid gap-0 border-b border-white/10 pb-1 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
         <div className="flex justify-start">
           {backToDashboardHref ? (
@@ -603,9 +610,9 @@ export function ReceptionistPOS({
         </section>
 
         <div className="min-w-0 self-start">
-          <div aria-label="Customer registration" className={`grid ${isDemo ? "grid-cols-2" : "grid-cols-3"} items-stretch gap-1.5 py-2 sm:gap-2 [&>button]:min-w-0 [&>button]:min-h-12 [&>button]:px-1 [&>button]:text-[11px] [&>button]:leading-tight sm:[&>button]:px-2 sm:[&>button]:text-xs xl:[&>button]:px-3 xl:[&>button]:text-sm md:[&>button>svg]:hidden xl:[&>button>svg]:block [&>p]:col-span-full`}>
-            {!isDemo && <button type="button" aria-label="Previous Transactions" className="inline-flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg border border-[#16c78c]/70 bg-[#063b2d] px-3 py-2 text-center text-sm font-black text-[#d7fff0] transition hover:border-[#56f0ba] hover:bg-[#08523e]" onClick={() => setTransactionView({})}><span>Previous</span><span>Transactions</span></button>}
-            <StaffCustomerOnboarding onRegistered={phoneNumber => { setRegisteredCustomerPhone(phoneNumber); setCustomerDialogOpen(true); }} />
+          <div aria-label="Customer registration" className={`grid ${isDemo && !demoReceipts ? "grid-cols-2" : "grid-cols-3"} items-stretch gap-1.5 py-2 sm:gap-2 [&>button]:min-w-0 [&>button]:min-h-12 [&>button]:px-1 [&>button]:text-[11px] [&>button]:leading-tight sm:[&>button]:px-2 sm:[&>button]:text-xs xl:[&>button]:px-3 xl:[&>button]:text-sm md:[&>button>svg]:hidden xl:[&>button>svg]:block [&>p]:col-span-full`}>
+            {(!isDemo || demoReceipts) && <button type="button" aria-label="Previous Transactions" className="inline-flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg border border-[#16c78c]/70 bg-[#063b2d] px-3 py-2 text-center text-sm font-black text-[#d7fff0] transition hover:border-[#56f0ba] hover:bg-[#08523e]" onClick={() => setTransactionView({})}><span>Previous</span><span>Transactions</span></button>}
+            <StaffCustomerOnboarding demo={isDemo && Boolean(onDemoRegisterCustomer)} onDemoRegister={onDemoRegisterCustomer} onRegistered={phoneNumber => { setRegisteredCustomerPhone(phoneNumber); setCustomerDialogOpen(true); }} />
           </div>
 
           <div
@@ -636,6 +643,8 @@ export function ReceptionistPOS({
 
       <ProductDescriptionModal product={selectedProduct} onClose={() => setSelectedProductId(null)} />
       <CustomerCheckoutDialog
+        demoCustomers={demoCustomers}
+        onDemoRegisterCustomer={onDemoRegisterCustomer}
         initialCustomerQuery={registeredCustomerPhone}
         key={`${checkoutId}:${customerDialogOpen}`}
         cart={cart}

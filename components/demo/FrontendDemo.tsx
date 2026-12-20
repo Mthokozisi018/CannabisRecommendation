@@ -1,15 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { BarChart3, Boxes, Crown, RotateCcw, ShoppingCart } from "lucide-react";
 import { DashboardBackdrop } from "@/components/DashboardBackdrop";
 import { ManagerWelcomePanel } from "@/components/manager/ManagerWelcomePanel";
 import { ManagerDashboardActions } from "@/components/manager/ManagerDashboardActions";
-import { ProductCard } from "@/components/receptionist/pos/ProductCard";
-import { CartPanel } from "@/components/receptionist/pos/CartPanel";
-import type { CartItem } from "@/components/receptionist/pos/pos-types";
+import { DemoFranchiseHome } from "@/components/demo/DemoFranchiseHome";
+import { ReceptionistPOS } from "@/components/receptionist/pos/ReceptionistPOS";
+import type { CartItem, SelectedPOSCustomer } from "@/components/receptionist/pos/pos-types";
+import type { POSReceipt } from "@/lib/pos-receipt";
+import type { POSPayment } from "@/lib/pos-payment";
+import franchiseStyles from "@/components/franchise/Franchise.module.css";
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
-import { baselineProducts, baselineSales, baselineSuppliers, type DemoSale } from "@/lib/demo/frontend-data";
+import { baselineProducts, baselineReceipts, baselineSales, baselineSuppliers, type DemoSale } from "@/lib/demo/frontend-data";
 
 type Role = "Manager" | "Receptionist" | "Franchise Admin";
 type Section = "overview" | "inventory" | "suppliers" | "sales" | "pos" | "stores" | "add-stock" | "staff" | "orders";
@@ -21,21 +24,18 @@ export function FrontendDemo() {
   const [products, setProducts] = useState(() => baselineProducts.map((item) => ({ ...item })));
   const [suppliers, setSuppliers] = useState(() => baselineSuppliers.map((item) => ({ ...item })));
   const [sales, setSales] = useState<DemoSale[]>(() => baselineSales.map((item) => ({ ...item })));
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [receipts, setReceipts] = useState<POSReceipt[]>(() => baselineReceipts.map((item) => ({ ...item })));
+  const [customers, setCustomers] = useState<SelectedPOSCustomer[]>([{ id: "demo-customer-1", firstName: "Demo", surname: "Customer", fullName: "Demo Customer", phoneNumber: "082 000 0000" }]);
+  const checkoutIds = useRef(new Set<string>());
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [notice, setNotice] = useState("You are exploring the GreenChoice live demo. All transactions and changes are simulated.");
   const [selected, setSelected] = useState<ReceptionistProduct | null>(null);
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [payment, setPayment] = useState("Cash");
-  const [customer, setCustomer] = useState("Demo Customer");
   const [stockProductId, setStockProductId] = useState(baselineProducts[0]?.id ?? "");
   const [stockAmount, setStockAmount] = useState(1);
 
   const categories = useMemo(() => ["All", ...new Set(products.map((item) => item.categoryName))], [products]);
   const visible = products.filter((item) => (category === "All" || item.categoryName === category) && `${item.name} ${item.subcategory}`.toLowerCase().includes(query.toLowerCase()));
-  const subtotal = cart.reduce((total, item) => total + item.unitPrice * item.quantity, 0);
-  const totalUnits = products.reduce((total, item) => total + item.quantityAvailable, 0);
   const totalSales = sales.reduce((total, item) => total + item.total, 0);
   const managerHome = role === "Manager" && section === "overview";
 
@@ -43,7 +43,9 @@ export function FrontendDemo() {
     setProducts(baselineProducts.map((item) => ({ ...item })));
     setSuppliers(baselineSuppliers.map((item) => ({ ...item })));
     setSales(baselineSales.map((item) => ({ ...item })));
-    setCart([]);
+    setReceipts(baselineReceipts.map((item) => ({ ...item })));
+    setCustomers([{ id: "demo-customer-1", firstName: "Demo", surname: "Customer", fullName: "Demo Customer", phoneNumber: "082 000 0000" }]);
+    checkoutIds.current.clear();
     setQuery("");
     setCategory("All");
     setSection("overview");
@@ -67,26 +69,34 @@ export function FrontendDemo() {
     setProducts((items) => items.map((item) => item.id === id ? { ...item, quantityAvailable: Math.max(0, item.quantityAvailable + delta) } : item));
   }
 
-  function addToCart(product: ReceptionistProduct) {
-    if (product.quantityAvailable <= 0) return;
-    setCart((items) => {
-      const existing = items.find((item) => item.productId === product.id);
-      if (existing) return items.map((item) => item.productId === product.id ? { ...item, quantity: Math.min(product.quantityAvailable, item.quantity + 1) } : item);
-      return [...items, { productId: product.id, name: product.name, categoryName: product.categoryName, subcategory: product.subcategory, imageSrc: product.imageUrl ?? "/images/store-image-coming-soon.png", unitPrice: product.sellingPrice, quantity: 1, stockAvailable: product.quantityAvailable, sizeLabel: product.sizeLabel }];
-    });
+  function registerDemoCustomer(input: { firstName: string; surname: string; phoneNumber: string }): SelectedPOSCustomer {
+    const record = { id: crypto.randomUUID(), ...input, fullName: `${input.firstName} ${input.surname}`.trim() };
+    setCustomers((items) => [record, ...items]);
+    return record;
   }
 
-  function checkout() {
-    if (!cart.length || !customer.trim()) return;
-    if (cart.some((item) => (products.find((product) => product.id === item.productId)?.quantityAvailable ?? 0) < item.quantity)) {
-      setNotice("Stock changed. Review the cart before completing the sale.");
-      return;
+  function completeDemoSale(input: { checkoutId: string; customer: SelectedPOSCustomer; payment: POSPayment; items: CartItem[] }): POSReceipt {
+    const prior = receipts.find((item) => item.checkout_id === input.checkoutId);
+    if (prior) return prior;
+    const total = input.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+    const id = `DEMO-${Date.now()}`;
+    const receipt: POSReceipt = { id, checkout_id: input.checkoutId, created_at: new Date().toISOString(), subtotal: total, total, payment_method: input.payment.method, cash_amount: input.payment.cashAmount, card_amount: input.payment.cardAmount, refunded_amount: 0, version: 1, payment_provider: null, customer: { full_name: input.customer.fullName, phone_display: input.customer.phoneNumber }, items: input.items.map((item) => ({ id: crypto.randomUUID(), product_name_snapshot: item.name, category_snapshot: item.categoryName, strain_snapshot: item.subcategory, cultivation_snapshot: null, image_snapshot: item.imageSrc, quantity: item.quantity, unit_price: item.unitPrice, line_total: item.unitPrice * item.quantity })), events: [] };
+    if (!checkoutIds.current.has(input.checkoutId)) {
+      checkoutIds.current.add(input.checkoutId);
+      setProducts((items) => items.map((item) => ({ ...item, quantityAvailable: Math.max(0, item.quantityAvailable - (input.items.find((cartItem) => cartItem.productId === item.id)?.quantity ?? 0)) })));
+      setSales((items) => [{ id, date: receipt.created_at.slice(0, 10), total, items: input.items.reduce((sum, item) => sum + item.quantity, 0), method: input.payment.method }, ...items]);
+      setReceipts((items) => [receipt, ...items]);
     }
-    setProducts((items) => items.map((product) => ({ ...product, quantityAvailable: product.quantityAvailable - (cart.find((item) => item.productId === product.id)?.quantity ?? 0) })));
-    setSales((items) => [{ id: `SALE-${1004 + items.length - baselineSales.length}`, date: new Date().toISOString().slice(0, 10), total: subtotal, items: cart.reduce((count, item) => count + item.quantity, 0), method: payment === "Card" ? "Card (simulated)" : "Cash" }, ...items]);
-    setCart([]);
-    setCheckoutOpen(false);
-    setNotice(`Simulated sale completed for ${customer.trim()}. Inventory and sales totals updated.`);
+    return receipt;
+  }
+
+  function amendDemoReceipt(input: { saleId: string; kind: "payment_correction" | "refund"; payment: POSPayment; reason: string }): POSReceipt | null {
+    const original = receipts.find((item) => item.id === input.saleId);
+    if (!original) return null;
+    const updated: POSReceipt = { ...original, version: original.version + 1, payment_method: input.kind === "refund" ? original.payment_method : input.payment.method, cash_amount: input.kind === "refund" ? original.cash_amount : input.payment.cashAmount, card_amount: input.kind === "refund" ? original.card_amount : input.payment.cardAmount, refunded_amount: input.kind === "refund" ? original.total : original.refunded_amount, events: [...original.events, { id: crypto.randomUUID(), kind: input.kind, reason: input.reason, actor_name: "Demo Receptionist", created_at: new Date().toISOString(), before_payment: { method: original.payment_method ?? "cash", cashAmount: original.cash_amount ?? 0, cardAmount: original.card_amount ?? 0 }, after_payment: input.payment, amount: input.kind === "refund" ? original.total : 0 }] };
+    setReceipts((items) => items.map((item) => item.id === input.saleId ? updated : item));
+    if (input.kind === "refund") setSales((items) => items.filter((item) => item.id !== input.saleId));
+    return updated;
   }
 
   const navigation: Array<[Section, string, typeof Boxes]> = role === "Receptionist"
@@ -94,6 +104,39 @@ export function FrontendDemo() {
     : role === "Franchise Admin"
       ? [["overview", "Franchise Dashboard", Crown], ["stores", "Demo Stores", Boxes], ["inventory", "Franchise Inventory", Boxes], ["sales", "Sales & Performance", BarChart3]]
       : [];
+
+  if (section === "pos") {
+    const posCategories = categories.filter((name) => name !== "All").map((name) => ({ name, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), count: products.filter((item) => item.categoryName === name).length }));
+    return <main className="relative isolate min-h-screen text-white">
+      <DashboardBackdrop variant="receptionist" />
+      <ReceptionistPOS products={products} categories={posCategories} profileLabel="Demo Receptionist" storeName="GreenChoice Demo Store" isDemo demoCustomers={customers} demoReceipts={receipts} onDemoRegisterCustomer={registerDemoCustomer} onDemoSale={completeDemoSale} onDemoAmendReceipt={amendDemoReceipt} />
+      <details className="fixed right-4 top-4 z-[90] rounded-full border border-lime-300/40 bg-black/80 text-white shadow-xl">
+        <summary className="cursor-pointer list-none px-4 py-3 text-xs font-black uppercase tracking-wider text-lime-300">Live Demo</summary>
+        <div className="absolute right-0 top-full mt-2 flex w-64 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d]/95 p-4 shadow-2xl">
+          <button onClick={() => setSection("overview")} className="rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold">Back to Dashboard</button>
+          <label className="text-sm font-semibold" htmlFor="demo-pos-role">Switch Role</label>
+          <select id="demo-pos-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select>
+          <button onClick={reset} className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold"><RotateCcw size={16} /> Reset Demo</button>
+          <a href="https://greenchoice-website.vercel.app/" className="rounded-lg bg-lime-400 px-3 py-2 text-center text-sm font-black text-[#081307]">Get GreenChoice</a>
+        </div>
+      </details>
+    </main>;
+  }
+
+  if (role === "Franchise Admin" && section === "overview") {
+    return <main className={franchiseStyles.shell}>
+      <DashboardBackdrop variant="manager" image="/images/franchise/dashboard-wallpaper.webp" />
+      <header className={franchiseStyles.header}>
+        <span className={franchiseStyles.brand}><span>Green</span>Choice</span>
+        <span className={franchiseStyles.headerIdentity}><span>Franchise Admin</span><span className={franchiseStyles.headerRole}>Franchise Administrator</span></span>
+      </header>
+      <DemoFranchiseHome salesToday={totalSales} onAction={(action) => setSection(action === "sales" ? "sales" : action === "supply" ? "suppliers" : "stores")} />
+      <details className="fixed right-4 bottom-4 z-[90] rounded-full border border-lime-300/40 bg-black/80 text-white shadow-xl">
+        <summary className="cursor-pointer list-none px-4 py-3 text-xs font-black uppercase tracking-wider text-lime-300">Live Demo</summary>
+        <div className="absolute bottom-full right-0 mb-2 flex w-64 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d]/95 p-4 shadow-2xl"><label htmlFor="demo-franchise-role">Switch Role</label><select id="demo-franchise-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold">Reset Demo</button></div>
+      </details>
+    </main>;
+  }
 
   return (
     <main className={managerHome ? "gc-manager-dashboard-page relative isolate flex min-h-screen items-start px-4 pb-8 pt-20 text-white sm:px-6 sm:pt-10 lg:px-[clamp(2rem,8vw,8.5rem)] lg:pt-[clamp(3rem,10vh,7rem)]" : "relative isolate min-h-screen px-4 pb-12 pt-6 text-white sm:px-6 lg:px-10"}>
@@ -107,7 +150,6 @@ export function FrontendDemo() {
         {role !== "Manager" && <nav aria-label="Demo pages" className="my-6 flex flex-wrap gap-2">{navigation.map(([id, label, Icon]) => <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold backdrop-blur ${section === id ? "border-lime-300 bg-lime-400/20 text-lime-100" : "border-white/20 bg-black/55 hover:border-lime-300/60"}`}><Icon size={18} />{label}</button>)}</nav>}
 
         {managerHome && <><ManagerWelcomePanel greeting="Good morning," managerName="Manager" roleLabel="Store Manager" totalSalesToday={totalSales} /><ManagerDashboardActions pendingOrdersEnabled pendingOrderCount={0} hrefOverrides={{ orders: "/demo", products: "/demo", inventory: "/demo", suppliers: "/demo", staff: "/demo", sales: "/demo", serve: "/demo" }} onAction={openManagerAction} /></>}
-        {section === "overview" && role === "Franchise Admin" && <div className="space-y-6"><ManagerWelcomePanel greeting="Welcome to the live demo," managerName="Franchise Admin" roleLabel={role} totalSalesToday={totalSales} /><div className="grid gap-4 sm:grid-cols-3">{[["Products", products.length], ["Units in stock", totalUnits], ["Simulated sales", sales.length]].map(([label, value]) => <article key={label} className="rounded-2xl border border-white/20 bg-black/65 p-6"><p className="text-white/65">{label}</p><p className="mt-2 text-3xl font-black text-lime-300">{value}</p></article>)}</div></div>}
 
         {section === "orders" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="text-2xl font-black">Pending Orders</h2><p className="mt-3 text-white/70">There are no pending demonstration orders. Completed simulated sales appear in Sales Overview.</p><button onClick={() => setSection("sales")} className="mt-5 rounded-lg border border-lime-300/50 px-4 py-2">Open Sales Overview</button></section>}
 
@@ -123,11 +165,10 @@ export function FrontendDemo() {
 
         {section === "sales" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="text-2xl font-black">{role === "Receptionist" ? "Previous Transactions" : "Sales Overview"}</h2><p className="my-3 text-lime-300">Total simulated sales: {money(totalSales)}</p><div className="overflow-x-auto"><table className="w-full min-w-[500px] text-left"><thead><tr className="border-b border-white/25 text-white/60"><th className="py-3">Sale</th><th>Date</th><th>Items</th><th>Payment</th><th>Total</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id} className="border-b border-white/10"><td className="py-3">{sale.id}</td><td>{sale.date}</td><td>{sale.items}</td><td>{sale.method}</td><td>{money(sale.total)}</td></tr>)}</tbody></table></div></section>}
 
-        {section === "pos" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="mb-4 text-2xl font-black">Serve Customers</h2><div className="mb-4 flex flex-wrap gap-3"><input aria-label="Search POS products" placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-56 flex-1 rounded-lg border border-white/20 bg-black/40 px-3 py-2" /><select aria-label="POS category" value={category} onChange={(event) => setCategory(event.target.value)} className="rounded-lg border border-white/20 bg-[#0b1b13] px-3 py-2">{categories.map((item) => <option key={item}>{item}</option>)}</select></div><div className="grid gap-5 xl:grid-cols-[1fr_360px]"><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{visible.map((product) => <ProductCard key={product.id} product={product} onAddToCart={addToCart} onOpenDescription={() => setSelected(product)} />)}</div><CartPanel cart={cart} subtotal={subtotal} cartCount={cart.reduce((count, item) => count + item.quantity, 0)} isPending={false} onClearCart={() => setCart([])} onRemoveItem={(id) => setCart((items) => items.filter((item) => item.productId !== id))} onChangeQuantity={(id, delta) => setCart((items) => items.map((item) => item.productId === id ? { ...item, quantity: Math.min(item.stockAvailable, Math.max(0, item.quantity + delta)) } : item).filter((item) => item.quantity > 0))} onCheckout={() => setCheckoutOpen(true)} /></div></section>}
       </div>
 
       {selected && <div role="dialog" aria-modal="true" aria-label="Edit demonstration product" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"><div className="w-full max-w-md rounded-2xl border border-lime-300/40 bg-[#09170f] p-6"><h2 className="text-2xl font-bold">{selected.name}</h2><p className="mb-4 text-white/65">{selected.categoryName} · {selected.subcategory}</p><label className="block">Selling price (R)<input type="number" min="0" value={selected.sellingPrice} onChange={(event) => setSelected({ ...selected, sellingPrice: Number(event.target.value) })} className="mt-1 w-full rounded border border-white/25 bg-black/40 p-2" /></label><div className="mt-5 flex gap-2"><button onClick={() => { setProducts((items) => items.map((item) => item.id === selected.id ? selected : item)); setSelected(null); }} className="rounded bg-lime-400 px-4 py-2 font-bold text-black">Save Changes</button><button onClick={() => setSelected(null)} className="rounded border border-white/30 px-4 py-2">Close</button></div></div></div>}
-      {checkoutOpen && <div role="dialog" aria-modal="true" aria-label="Simulated checkout" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"><div className="w-full max-w-md rounded-2xl border border-lime-300/40 bg-[#09170f] p-6"><h2 className="text-2xl font-bold">Complete Sale</h2><p className="my-3">{cart.length} products · {money(subtotal)}</p><label className="block">Fictional customer name<input value={customer} onChange={(event) => setCustomer(event.target.value)} className="mt-1 w-full rounded border border-white/25 bg-black/40 p-2" /></label><label className="mt-4 block">Payment method<select value={payment} onChange={(event) => setPayment(event.target.value)} className="mt-1 w-full rounded border border-white/25 bg-[#0b1b13] p-2"><option>Cash</option><option>Card</option></select></label><p className="my-4 text-sm text-white/60">Payment is simulated. No card details are collected.</p><div className="flex gap-2"><button onClick={checkout} className="rounded bg-lime-400 px-4 py-2 font-bold text-black">Complete Simulated Sale</button><button onClick={() => setCheckoutOpen(false)} className="rounded border border-white/30 px-4 py-2">Cancel</button></div></div></div>}
+
     </main>
   );
 }

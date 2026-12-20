@@ -1,4 +1,5 @@
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
+import type { POSReceipt } from "@/lib/pos-receipt";
 
 // Only product names, category, price and stock counts were selected from the
 // source store. IDs, people, notes, payments and remote image URLs are excluded.
@@ -64,3 +65,20 @@ export const baselineSales: DemoSale[] = [
   { id: "SALE-1002", date: "2026-12-17", total: 185, items: 2, method: "Card (simulated)" },
   { id: "SALE-1003", date: "2026-12-18", total: 300, items: 2, method: "Cash" }
 ];
+
+export const baselineReceipts: POSReceipt[] = baselineSales.map((sale) => ({
+  id: sale.id,
+  checkout_id: `demo-${sale.id}`,
+  created_at: `${sale.date}T10:00:00+02:00`,
+  subtotal: sale.total,
+  total: sale.total,
+  payment_method: sale.method.startsWith("Card") ? "card" : "cash",
+  cash_amount: sale.method.startsWith("Card") ? 0 : sale.total,
+  card_amount: sale.method.startsWith("Card") ? sale.total : 0,
+  refunded_amount: 0,
+  version: 1,
+  payment_provider: null,
+  customer: { full_name: "Demo Customer", phone_display: "082 000 0000" },
+  items: [{ id: `${sale.id}-item`, product_name_snapshot: "Demonstration purchase", category_snapshot: "Flower", strain_snapshot: null, cultivation_snapshot: null, image_snapshot: "/placeholder-images/Flower.png", quantity: sale.items, unit_price: sale.total / sale.items, line_total: sale.total }],
+  events: []
+}));

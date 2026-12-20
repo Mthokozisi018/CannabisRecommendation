@@ -3,6 +3,8 @@ import type { ReceptionistCategory, ReceptionistProduct } from "@/lib/receptioni
 import type { CheckoutInput, CheckoutResult } from "@/app/dashboard/receptionist/actions";
 import type { DashboardAccountProfile } from "@/components/account/account-types";
 import type { ReceptionistPOSCustomer } from "@/lib/receptionist/customers";
+import type { POSReceipt } from "@/lib/pos-receipt";
+import type { POSPayment } from "@/lib/pos-payment";
 
 export type ReceptionistCheckoutAction = (input: CheckoutInput) => Promise<CheckoutResult>;
 
@@ -39,6 +41,11 @@ export type ReceptionistPOSProps = {
   saleStoreId?: string;
   backToDashboardHref?: Route<string>;
   checkoutAction?: ReceptionistCheckoutAction;
+  demoCustomers?: SelectedPOSCustomer[];
+  demoReceipts?: POSReceipt[];
+  onDemoRegisterCustomer?: (customer: { firstName: string; surname: string; phoneNumber: string }) => SelectedPOSCustomer;
+  onDemoSale?: (input: { checkoutId: string; customer: SelectedPOSCustomer; payment: POSPayment; items: CartItem[] }) => POSReceipt;
+  onDemoAmendReceipt?: (input: { saleId: string; kind: "payment_correction" | "refund"; payment: POSPayment; reason: string }) => POSReceipt | null;
 };
 
 export type SubcategoryOption = {

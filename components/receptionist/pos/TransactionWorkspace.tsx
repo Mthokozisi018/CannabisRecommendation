@@ -18,7 +18,7 @@ function ReceiptProductImage({ src }: { src: string | null }) {
   return <img src={src} alt="" loading="lazy" className="size-10 shrink-0 rounded-md object-cover" />;
 }
 
-export function TransactionWorkspace({ saleId, onClose, onUpdated }: { saleId?: string; onClose: () => void; onUpdated?: () => void }) {
+export function TransactionWorkspace({ saleId, onClose, onUpdated, demoReceipts, onDemoAmendReceipt }: { saleId?: string; onClose: () => void; onUpdated?: () => void; demoReceipts?: POSReceipt[]; onDemoAmendReceipt?: (input: { saleId: string; kind: "payment_correction" | "refund"; payment: POSPayment; reason: string }) => POSReceipt | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [sale, setSale] = useState<POSReceipt | null>(null);
   const [selectedId, setSelectedId] = useState(saleId);
@@ -50,6 +50,10 @@ export function TransactionWorkspace({ saleId, onClose, onUpdated }: { saleId?: 
   }, []);
   useEffect(() => {
     if (!selectedId || history) return;
+    if (demoReceipts) {
+      const timer = setTimeout(() => { setSale(demoReceipts.find((item) => item.id === selectedId) ?? null); setError(""); }, 0);
+      return () => clearTimeout(timer);
+    }
     let active = true;
     start(async () => {
       try {
@@ -60,9 +64,17 @@ export function TransactionWorkspace({ saleId, onClose, onUpdated }: { saleId?: 
       } catch { if (active) setError("Receipt request was interrupted. Reload to try again."); }
     });
     return () => { active = false; };
-  }, [selectedId, retry, history]);
+  }, [demoReceipts, selectedId, retry, history]);
   useEffect(() => {
     if (!history) return;
+    if (demoReceipts) {
+      const timer = setTimeout(() => {
+        const term = search.trim().toLowerCase();
+        const filtered = demoReceipts.filter((item) => (!date || item.created_at.slice(0, 10) === date) && (!term || [item.id, item.customer?.full_name, item.customer?.phone_display].some((value) => value?.toLowerCase().includes(term))));
+        setHistoryResult({ key: historyKey, rows: filtered.slice(page * 20, page * 20 + 20) });
+      }, 0);
+      return () => clearTimeout(timer);
+    }
     let active = true;
     const timer = setTimeout(async () => {
       try {
@@ -74,7 +86,7 @@ export function TransactionWorkspace({ saleId, onClose, onUpdated }: { saleId?: 
       }
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [history, search, date, page, retry, historyKey]);
+  }, [date, demoReceipts, history, historyKey, page, retry, search]);
 
   function begin(kind: "payment_correction" | "refund") {
     if (!sale) return;
@@ -82,6 +94,12 @@ export function TransactionWorkspace({ saleId, onClose, onUpdated }: { saleId?: 
   }
   function save() {
     if (!sale || !editing || !confirmed || pending) return;
+    if (demoReceipts && onDemoAmendReceipt) {
+      const updated = onDemoAmendReceipt({ saleId: sale.id, kind: editing, payment, reason });
+      if (updated) { setSale(updated); setEditing(null); setError(""); onUpdated?.(); }
+      else setError("This demonstration transaction could not be updated.");
+      return;
+    }
     start(async () => {
       try {
         const result = await amendPOSTransactionAction({ saleId: sale.id, requestId, version: sale.version, kind: editing, reason, payment, returnedExternally: returned });

@@ -1,0 +1,35 @@
+import { chromium } from '@playwright/test';
+
+const origin = process.env.DEMO_URL;
+if (!origin) throw new Error('Set DEMO_URL to the isolated preview origin.');
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const requests = [];
+  const errors = [];
+  page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`${origin.replace(/\/$/, '')}/demo`, { waitUntil: 'networkidle' });
+  await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Serve Customers' }).click();
+  await page.waitForTimeout(500);
+  if (!(await page.getByRole('button', { name: 'Previous Transactions' }).isVisible())) throw new Error('Production transaction control missing');
+  if (!(await page.getByRole('button', { name: 'Register Customer' }).first().isVisible())) throw new Error('Production customer registration control missing');
+  await page.screenshot({ path: 'artifacts/demo-production-pos-preview.png', fullPage: true });
+  if (!(await page.getByRole('button', { name: 'Add to cart', exact: true }).count())) {
+    await page.getByRole('button', { name: 'Flower', exact: true }).first().click();
+    await page.getByRole('button', { name: /Sativa/ }).first().click();
+    await page.getByRole('button', { name: /Indoor/ }).first().click();
+  }
+  await page.getByRole('button', { name: 'Add to cart', exact: true }).first().click();
+  await page.getByRole('button', { name: /Checkout/ }).last().click();
+  await page.getByRole('textbox', { name: 'Customer search' }).fill('Demo');
+  await page.waitForTimeout(450);
+  await page.getByRole('button', { name: 'Select Demo Customer' }).click();
+  await page.getByText('Cash', { exact: true }).last().click();
+  await page.getByRole('button', { name: 'Complete Sale' }).click();
+  await page.getByRole('dialog').getByText('Sale Completed Successfully').waitFor();
+  const receipt = (await page.getByRole('dialog').allTextContents()).join(' ');
+  if (!receipt.includes('Demo Customer') || !receipt.includes('Durban Poison')) throw new Error('Simulated receipt lacks sale details');
+  if (requests.length || errors.length) throw new Error(`Runtime requests or errors: ${JSON.stringify({ requests, errors })}`);
+  console.log('PASS: production POS controls, customer selection, cash checkout, receipt, no backend requests');
+} finally { await browser.close(); }

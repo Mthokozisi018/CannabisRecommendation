@@ -33,6 +33,8 @@ type CustomerCheckoutDialogProps = {
   onSelectCustomer: (customer: SelectedPOSCustomer) => void;
   onRemoveCustomer: () => void;
   onCompleteSale: (payment: POSPayment) => void;
+  demoCustomers?: SelectedPOSCustomer[];
+  onDemoRegisterCustomer?: (customer: { firstName: string; surname: string; phoneNumber: string }) => SelectedPOSCustomer;
 };
 
 const CUSTOMER_SEARCH_DEBOUNCE_MS = 175;
@@ -108,7 +110,9 @@ export function CustomerCheckoutDialog({
   onRemoveItem,
   onSelectCustomer,
   onRemoveCustomer,
-  onCompleteSale
+  onCompleteSale,
+  demoCustomers,
+  onDemoRegisterCustomer
 }: CustomerCheckoutDialogProps) {
   const [query, setQuery] = useState(initialCustomerQuery);
   const [results, setResults] = useState<SelectedPOSCustomer[]>([]);
@@ -165,6 +169,19 @@ export function CustomerCheckoutDialog({
       return;
     }
 
+    if (demoCustomers) {
+      const timer = globalThis.setTimeout(() => {
+        const term = searchMode === "phone" ? compactPhoneDigits(trimmedQuery) : safeNameTerm(trimmedQuery).toLowerCase();
+        setResults(demoCustomers.filter((customer) => searchMode === "phone"
+          ? compactPhoneDigits(customer.phoneNumber).includes(term)
+          : customer.fullName.toLowerCase().includes(term)).slice(0, 8));
+        setMessage(null);
+        setIsSearching(false);
+        setResolvedSearchKey(searchKey);
+      }, 0);
+      return () => globalThis.clearTimeout(timer);
+    }
+
     const cached = searchMode === "name" ? customerCacheRef.current.get(searchKey) : undefined;
     if (cached) {
       const cacheTimer = globalThis.setTimeout(() => {
@@ -210,7 +227,7 @@ export function CustomerCheckoutDialog({
       globalThis.clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [open, searchRefresh, searchKey, searchMode, searchReady, trimmedQuery]);
+  }, [demoCustomers, open, searchRefresh, searchKey, searchMode, searchReady, trimmedQuery]);
 
   if (!open) return null;
 
@@ -272,7 +289,7 @@ export function CustomerCheckoutDialog({
                     <p className="text-xs text-white/52">Search by name or cellphone</p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2"><StaffCustomerOnboarding onRegistered={phoneNumber => {
+                <div className="flex flex-wrap items-center gap-2"><StaffCustomerOnboarding demo={Boolean(demoCustomers)} onDemoRegister={onDemoRegisterCustomer} onRegistered={phoneNumber => {
                   customerCacheRef.current.clear(); setQuery(phoneNumber); setResults([]); setMessage(null); setResolvedSearchKey(null); setSearchRefresh(value => value + 1);
                 }} /></div>
               </div>
