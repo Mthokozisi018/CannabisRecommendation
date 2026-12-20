@@ -8,7 +8,7 @@ import { currentCalendarKpiBounds, datePartsInTimeZone, pad } from "@/lib/manage
 
 export type DemoSupplier = { profile: SupplierSummary; supplyType: "Consignment" | "Direct Purchase" };
 export type DemoSupplierPayment = SupplierPaymentRow & { allocationIds: string[] };
-export type DemoSupplierLedger = { suppliers: DemoSupplier[]; allocations: Record<string, number>; payments: DemoSupplierPayment[] };
+export type DemoSupplierLedger = { anchorDate: string; suppliers: DemoSupplier[]; allocations: Record<string, number>; payments: DemoSupplierPayment[] };
 const fictional = [
   ["Emerald Gardens", "Consignment", "Nandi Maseko", "081 555 0201", "emerald@example.test"],
   ["Evergreen Supply", "Direct Purchase", "David Nkosi", "081 555 0202", "evergreen@example.test"],
@@ -32,6 +32,7 @@ const unit = (product: ReceptionistProduct): "grams" | "units" => product.catego
 
 export function initialDemoSupplierLedger(products: ReceptionistProduct[], receipts: POSReceipt[]): DemoSupplierLedger {
   const now = new Date().toISOString();
+  const anchorDate = localDay(now);
   const suppliers: DemoSupplier[] = fictional.map(([name, supplyType, contactPerson, phone, email], index) => {
     const own = products.filter((product) => supplierForProduct(product) === index);
     return { supplyType, profile: {
@@ -44,7 +45,7 @@ export function initialDemoSupplierLedger(products: ReceptionistProduct[], recei
       products: own.map((product) => ({ id: product.id, name: product.name, category: product.categoryName, subcategory: product.subcategory, strainType: product.strainType, cultivationType: product.cultivationType, currentStock: product.quantityAvailable, imageUrl: product.imageUrl }))
     } };
   });
-  const sold = allSoldRows({ suppliers, allocations: {}, payments: [] }, products, receipts);
+  const sold = allSoldRows({ anchorDate, suppliers, allocations: {}, payments: [] }, products, receipts);
   const allocations: Record<string, number> = {};
   const payments: DemoSupplierPayment[] = [];
   sold.forEach((row, index) => {
@@ -55,7 +56,7 @@ export function initialDemoSupplierLedger(products: ReceptionistProduct[], recei
     allocations[row.id] = paid;
     payments.push({ id: `demo-payment-${index}`, payment_date: localDay(row.sold_at), created_at: row.sold_at, amount: paid, payment_method: index % 2 ? "EFT" : "Cash", payment_reference: `DEMO-PAY-${index + 1}`, notes: "Fictional supplier payment", remaining_balance: round(row.net_liability - paid), entry_kind: "payment", reverses_payment_id: null, recorded_by: "Demo Manager", payment_status: "Paid", allocationIds: [row.id] });
   });
-  return { suppliers, allocations, payments };
+  return { anchorDate, suppliers, allocations, payments };
 }
 
 export function allSoldRows(ledger: DemoSupplierLedger, products: ReceptionistProduct[], receipts: POSReceipt[]): SupplierSoldRow[] {
@@ -92,7 +93,7 @@ export function demoSupplierReceived(ledger: DemoSupplierLedger, supplierId: str
     const soldQty = sold.filter((row) => row.product_name === product.name && row.category === product.categoryName).reduce((sum, row) => sum + row.quantity, 0);
     const quantity = product.quantityAvailable + soldQty;
     const unitCost = round(product.sellingPrice * 0.6);
-    const date = new Date(); date.setUTCDate(date.getUTCDate() - 1 - index * 4);
+    const date = new Date(`${ledger.anchorDate}T14:00:00Z`); date.setUTCDate(date.getUTCDate() - 1 - index * 4);
     return { id: `received-${supplierId}-${product.id}`, product_name: product.name, image_url: product.imageUrl, category: product.categoryName, package_size_grams: product.packageSizeGrams ?? null,
       unit: unit(product), quantity, supply_type: ledger.suppliers.find((item) => item.profile.id === supplierId)?.supplyType === "Consignment" ? "consignment" : "purchase",
       unit_cost: unitCost, line_total: round(quantity * unitCost), received_at: date.toISOString(), received_by: ["Demo Manager", "Lerato", "Naledi"][index % 3], delivery_reference: `DEMO-DEL-${supplierId}-${index % 4 + 1}` };

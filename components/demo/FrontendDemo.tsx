@@ -31,9 +31,9 @@ type Role = "Manager" | "Receptionist" | "Franchise Admin";
 type Section = "overview" | "inventory" | "suppliers" | "sales" | "pos" | "stores" | "add-stock" | "staff" | "orders";
 const money = (amount: number) => new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR" }).format(amount);
 
-export function FrontendDemo({ initialSupplierId }: { initialSupplierId?: string } = {}) {
+export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = false }: { initialSupplierId?: string; initialSupplierDirectory?: boolean } = {}) {
   const [role, setRole] = useState<Role>("Manager");
-  const [section, setSection] = useState<Section>(initialSupplierId ? "suppliers" : "overview");
+  const [section, setSection] = useState<Section>(initialSupplierId || initialSupplierDirectory ? "suppliers" : "overview");
   const [products, setProducts] = useState(() => baselineProducts.map((item) => ({ ...item })));
   const [suppliers, setSuppliers] = useState(() => baselineSuppliers.map((item) => ({ ...item })));
   const [supplierLedger, setSupplierLedger] = useState(() => initialDemoSupplierLedger(baselineProducts, baselineReceipts));
@@ -59,7 +59,7 @@ export function FrontendDemo({ initialSupplierId }: { initialSupplierId?: string
     const onPopState = () => {
       const match = /^\/demo\/suppliers\/([^/]+)$/.exec(window.location.pathname);
       setSelectedSupplierId(match ? decodeURIComponent(match[1]) : null);
-      setSection("suppliers");
+      setSection(match || window.location.pathname === "/demo/suppliers" ? "suppliers" : "overview");
       setRole("Manager");
     };
     window.addEventListener("popstate", onPopState);
@@ -71,7 +71,7 @@ export function FrontendDemo({ initialSupplierId }: { initialSupplierId?: string
     setSelectedSupplierId(id);
   }
   function closeSupplier() {
-    window.history.pushState({}, "", "/demo");
+    window.history.pushState({}, "", "/demo/suppliers");
     setSelectedSupplierId(null);
   }
 
@@ -101,6 +101,7 @@ export function FrontendDemo({ initialSupplierId }: { initialSupplierId?: string
 
   function openManagerAction(key: "products" | "inventory" | "suppliers" | "orders" | "staff" | "sales" | "serve") {
     const destination: Record<typeof key, Section> = { products: "add-stock", inventory: "inventory", suppliers: "suppliers", orders: "orders", staff: "staff", sales: "sales", serve: "pos" };
+    if (key === "suppliers") window.history.pushState({}, "", "/demo/suppliers");
     setQuery("");
     setCategory("All");
     setSection(destination[key]);
@@ -225,7 +226,7 @@ export function FrontendDemo({ initialSupplierId }: { initialSupplierId?: string
     }
     return <><SupplierScene><SupplierDirectory initialResult={demoSupplierDirectory(supplierLedger, directoryFilters)} initialReport={demoSupplyOverview(supplierLedger, products, receipts, overviewFilters)} canRequestSupply={false} demo={{
       search: (filters) => demoSupplierDirectory(supplierLedger, filters), overview: (filters) => demoSupplyOverview(supplierLedger, products, receipts, filters),
-      onBack: () => setSection("overview"), onView: openSupplier, save: saveDemoSupplier, controls
+      onBack: () => { window.history.pushState({}, "", "/demo"); setSection("overview"); }, onView: openSupplier, save: saveDemoSupplier, controls
     }} /></SupplierScene></>;
   }
 
