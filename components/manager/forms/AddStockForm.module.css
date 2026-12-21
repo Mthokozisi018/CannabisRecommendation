@@ -16,6 +16,7 @@
 .store strong { color: var(--accent); }
 .account > svg { width: 32px; height: 32px; }
 .layout { max-width: 1600px; margin: auto; padding: 24px 32px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.demoPage .header, .demoPage .layout { max-width: none; }
 .heading h1 { font-size: 32px; line-height: 1.15; font-weight: 800; margin: 0 0 10px; }
 .heading p { font-size: 16px; line-height: 1.5; margin: 0; color: #dae1dc; }
 .section { background: #041b12; border: 1px solid var(--border); border-radius: 8px; padding: 16px; }

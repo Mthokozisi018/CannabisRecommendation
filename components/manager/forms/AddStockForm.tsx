@@ -199,7 +199,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
     </form>
     <button type="button" className={styles.reset} onClick={reset}><RefreshCcw />Reset Form</button>
   </div>;
-  return <div className={styles.page}>
+  return <div className={`${styles.page}${demo ? ` ${styles.demoPage}` : ""}`}>
     <InventoryActionToast notice={notice} onDismiss={dismissToast} />
     <header className={styles.header}>
       <Link href={backHref} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className={styles.back} title="Back to dashboard" aria-label="Back to dashboard"><ArrowLeft /></Link>
