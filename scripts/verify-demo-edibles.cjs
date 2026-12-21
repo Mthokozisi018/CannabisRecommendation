@@ -30,6 +30,7 @@ const catalog = require("../lib/demo/production-edibles.json");
         const card = cards.filter({ has: page.getByText(product.name, { exact: true }) });
         if (await card.count() !== 1) throw new Error(`${product.name}: duplicate or missing card`);
         const image = card.locator(".gc-pos-product-image img").first();
+        await image.evaluate(img => img.decode());
         if (await image.getAttribute("src") !== product.imageUrl || !(await image.evaluate(img => img.complete && img.naturalWidth > 0))) throw new Error(`${product.name}: image missing or mismatched`);
         const price = await card.locator(".gc-pos-product-price").textContent();
         const expectedPrice = `R ${product.sellingPrice.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
