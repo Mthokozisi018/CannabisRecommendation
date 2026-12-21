@@ -8,7 +8,7 @@ import styles from "./Franchise.module.css";
 
 const timestamp = new Intl.DateTimeFormat("en-ZA", { timeZone: "Africa/Johannesburg", year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const managerName = (person?: FranchiseStaff) => person?.full_name?.trim() || [person?.first_name, person?.surname].filter(Boolean).join(" ") || "Name not recorded";
-export function ManagerLoginHistory({ storeId, managers, initialPage }: { storeId: string; managers: FranchiseStaff[]; initialPage: ManagerLoginPage }) {
+export function ManagerLoginHistory({ storeId, managers, initialPage, demoLoad }: { storeId: string; managers: FranchiseStaff[]; initialPage: ManagerLoginPage; demoLoad?: (filters: ManagerLoginFilters) => ManagerLoginPage }) {
   const [report, setReport] = useState(initialPage);
   const [draft, setDraft] = useState(initialPage.filters);
   const [pending, setPending] = useState(false);
@@ -19,7 +19,7 @@ export function ManagerLoginHistory({ storeId, managers, initialPage }: { storeI
     setPending(true);
     setError("");
     try {
-      const next = await loadManagerLoginHistory(storeId, filters);
+      const next = demoLoad ? demoLoad(filters) : await loadManagerLoginHistory(storeId, filters);
       if (request === sequence.current) { setReport(next); setDraft(next.filters); }
     } catch {
       if (request === sequence.current) setError("Login history could not be loaded. Check the dates and try again.");

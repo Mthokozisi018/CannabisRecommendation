@@ -5,13 +5,13 @@ import { usePathname, useSearchParams } from "next/navigation";
 import styles from "./Franchise.module.css";
 import { FranchiseSalesHeading } from "./FranchiseSalesHeading";
 
-export function FranchiseDashboardBack() {
+export function FranchiseDashboardBack({ demo }: { demo?: { page: "stores" | "store" | "sales" | "store-sales" | "add-store"; onBack: () => void } } = {}) {
   const pathname = usePathname();
   const search = useSearchParams();
-  if (pathname === "/dashboard/franchise" || pathname.startsWith("/dashboard/franchise/supply")) return null;
-  const storePerformance = pathname.startsWith("/dashboard/franchise/sales/");
-  const storeManagement = /^\/dashboard\/franchise\/stores\/(?!new\/?$)[^/]+\/?$/.test(pathname);
-  const salesPage = pathname === "/dashboard/franchise/sales" || storePerformance;
+  if (!demo && (pathname === "/dashboard/franchise" || pathname.startsWith("/dashboard/franchise/supply"))) return null;
+  const storePerformance = demo ? demo.page === "store-sales" : pathname.startsWith("/dashboard/franchise/sales/");
+  const storeManagement = demo ? demo.page === "store" : /^\/dashboard\/franchise\/stores\/(?!new\/?$)[^/]+\/?$/.test(pathname);
+  const salesPage = demo ? demo.page === "sales" || storePerformance : pathname === "/dashboard/franchise/sales" || storePerformance;
   const period = new URLSearchParams();
   for (const key of ["from", "to"]) {
     const value = search.get(key);
@@ -28,7 +28,7 @@ export function FranchiseDashboardBack() {
 
   return (
     <div className={salesPage ? `${styles.salesTitleRow} ${storePerformance ? styles.storeSalesTitleRow : ""}` : styles.dashboardBack}>
-      <Link className={styles.button} href={href as never}>
+      <Link className={styles.button} href={demo ? "/demo" : href as never} prefetch={demo ? false : undefined} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined}>
         ← {storePerformance ? "Back to Sales Overview" : storeManagement ? "Back to Manage Stores" : "Back to Dashboard"}
       </Link>
       {salesPage ? <FranchiseSalesHeading storePerformance={storePerformance} /> : null}

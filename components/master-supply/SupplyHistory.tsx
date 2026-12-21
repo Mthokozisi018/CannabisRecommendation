@@ -90,6 +90,30 @@ export function SupplyHistory({ snapshot, initialStoreId = "" }: { snapshot: Sup
   async function exportPdf() {
     setExporting(true); setExportError("");
     try {
+      if (snapshot.demo) {
+        const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+        const pdf = await PDFDocument.create();
+        const font = await pdf.embedFont(StandardFonts.Helvetica);
+        const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+        let page = pdf.addPage([595, 842]);
+        let y = 795;
+        page.drawText("GreenChoice Demo - Distribution History", { x: 40, y, size: 17, font: bold, color: rgb(0.05, 0.3, 0.18) });
+        y -= 30;
+        page.drawText(`${filtered.length} filtered distributions`, { x: 40, y, size: 10, font });
+        y -= 28;
+        for (const row of filtered) {
+          if (y < 55) { page = pdf.addPage([595, 842]); y = 795; }
+          const store = stores.get(row.store_id)?.name ?? "Demo store";
+          const date = new Date(distributionTimestamp(row)).toLocaleDateString("en-ZA");
+          page.drawText(`${date}  ${store.slice(0, 23)}  ${row.status}  ${row.master_supply_distribution_items.reduce((sum, item) => sum + item.quantity, 0)} units`, { x: 40, y, size: 9, font });
+          y -= 18;
+        }
+        const blob = new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a"); link.href = url; link.download = "greenchoice-demo-distribution-history.pdf"; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
+      }
       const bounds = historyDateBounds(filters);
       const response = await fetch("/api/dashboard/franchise/supply/history/export", {
         method: "POST", headers: { "Content-Type": "application/json" },

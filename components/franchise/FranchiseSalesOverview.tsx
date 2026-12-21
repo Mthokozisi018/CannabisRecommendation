@@ -265,6 +265,7 @@ export function FranchiseSalesOverview({
   tablePeriod,
   now,
   historyStart,
+  demo,
 }: {
   snapshot: DailySnapshot;
   stores: StoreRow[];
@@ -272,10 +273,12 @@ export function FranchiseSalesOverview({
   tablePeriod: { from: string; to: string };
   now: string;
   historyStart: string | null;
+  demo?: { loadRange: (period: OverviewPeriod) => Promise<DailySnapshot>; onStore: (id: string) => void };
 }) {
   useEffect(() => { notifySalesLoading(salesLoadingReady); }, []);
   const loadRange = useMemo(
     () => createOverviewRangeLoader(snapshot, async (range) => {
+      if (demo) return demo.loadRange({ ...range, preset: "custom" });
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([loadFranchiseHistoricalSalesRange(range), new Promise<DailySnapshot>((_, reject) => {
@@ -283,7 +286,7 @@ export function FranchiseSalesOverview({
         })]);
       } finally { clearTimeout(timer); }
     }),
-    [snapshot],
+    [snapshot, demo],
   );
   const [storeSearch, setStoreSearch] = useState("");
   const month = overviewPeriod("month", {}, new Date(now));
@@ -346,6 +349,7 @@ export function FranchiseSalesOverview({
             header={header}
             search={storeSearch}
             revenueControl={revenueControl}
+            onDemoStore={demo?.onStore}
           />
         )}
       </FilteredSection>

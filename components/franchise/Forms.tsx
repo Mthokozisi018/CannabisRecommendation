@@ -216,13 +216,15 @@ export function StoreForm({
   store,
   onCancel,
   creationScope = "franchise-store",
+  demo,
 }: {
   store?: FranchiseStore;
   onCancel?: () => void;
   creationScope?: string;
+  demo?: { save: (form: FormData, store?: FranchiseStore) => FranchiseActionState; onManage: (id: string) => void };
 }) {
   const [state, action, pending] = useActionState(
-    saveFranchiseStoreAction,
+    demo ? async (_previous: FranchiseActionState, form: FormData) => demo.save(form, store) : saveFranchiseStoreAction,
     initial,
   );
   const [hours, setHours] = useState(store?.opening_hours || {});
@@ -374,7 +376,9 @@ export function StoreForm({
         {state.ok && state.id ? (
           <Link
             className={styles.button}
-            href={`/dashboard/franchise/stores/${state.id}` as never}
+            href={demo ? "/demo" : `/dashboard/franchise/stores/${state.id}` as never}
+            prefetch={demo ? false : undefined}
+            onClick={demo ? event => { event.preventDefault(); demo.onManage(state.id!); } : undefined}
           >
             Manage Store
           </Link>
@@ -387,31 +391,25 @@ export function StaffCreateForm({
   storeId,
   role = "receptionist",
   atLimit = false,
+  demo,
 }: {
   storeId: string;
   role?: "manager" | "receptionist";
   atLimit?: boolean;
+  demo?: { create: (storeId: string, role: "manager" | "receptionist", form: FormData) => FranchiseActionState };
 }) {
   const [state, action, pending] = useActionState(
-    createFranchiseStaffAction,
+    demo ? async (_previous: FranchiseActionState, form: FormData) => demo.create(storeId, role, form) : createFranchiseStaffAction,
     initial,
   );
   return (
     <form action={action} className={`${styles.panel} ${styles.form}`}>
       <h2>{role === "manager" ? "Assign Manager" : "Add Receptionist"}</h2>
-      <p className={styles.muted}>
-        The employee will complete their personal details and choose a permanent
-        password at first sign-in. This account is assigned to the current store.
-      </p>
+      <p className={styles.muted}>{demo ? "Create a fictional staff record for this store. No email, password or real account is required." : "The employee will complete their personal details and choose a permanent password at first sign-in. This account is assigned to the current store."}</p>
       <input type="hidden" name="storeId" value={storeId} />
       <input type="hidden" name="role" value={role} />
-      <fieldset disabled={pending || atLimit} className={styles.formGrid}>
-        <Field name="email" type="email" label={role === "manager" ? "Manager Email Address" : "Receptionist Email Address"} />
-        <Field name="password" type="password" label="Temporary Password" />
-      </fieldset>
-      <p className={styles.muted}>
-        Create a temporary password. The employee will set a secure permanent password during their first sign-in.
-      </p>
+      <fieldset disabled={pending || atLimit} className={styles.formGrid}>{demo ? <><Field name="firstName" label="First name" /><Field name="surname" label="Last name" /></> : <><Field name="email" type="email" label={role === "manager" ? "Manager Email Address" : "Receptionist Email Address"} /><Field name="password" type="password" label="Temporary Password" /></>}</fieldset>
+      {demo ? <p className={styles.muted}>Demo confirmation only. Staff changes remain in this browser session.</p> : <p className={styles.muted}>Create a temporary password. The employee will set a secure permanent password during their first sign-in.</p>}
       {atLimit ? (
         <p className={styles.error}>
           This store has reached the {role === "manager" ? 3 : 5} {role} limit.
@@ -429,12 +427,14 @@ export function StaffCreateForm({
 export function StaffEditForm({
   person,
   onCancel,
+  demo,
 }: {
   person: FranchiseStaff;
   onCancel: () => void;
+  demo?: { update: (id: string, action: string, form: FormData) => FranchiseActionState };
 }) {
   const [state, action, pending] = useActionState(
-    manageFranchiseStaffAction,
+    demo ? async (_previous: FranchiseActionState, form: FormData) => demo.update(person.id, String(form.get("action")), form) : manageFranchiseStaffAction,
     initial,
   );
   const [operation, setOperation] = useState("edit_staff");
@@ -458,7 +458,7 @@ export function StaffEditForm({
           <option value="restrict_staff">Restrict access</option>
           <option value="reactivate_staff">Reactivate access</option>
           <option value="deactivate_staff">Deactivate account</option>
-          <option value="reset_staff_password">Send password reset</option>
+          {!demo ? <option value="reset_staff_password">Send password reset</option> : null}
           {person.role === "manager" ? (
             <option value="remove_manager">Remove manager assignment</option>
           ) : null}
@@ -475,11 +475,7 @@ export function StaffEditForm({
           history is retained.
         </p>
       ) : null}
-      <Field
-        name="actorPassword"
-        type="password"
-        label="Your current password"
-      />
+      {demo ? <p className={styles.muted}>Demo confirmation only. No password or notification is required.</p> : <Field name="actorPassword" type="password" label="Your current password" />}
       <Feedback state={state} />
       <div className={styles.actions}>
         <Submit pending={pending} label="Confirm action" />
@@ -512,4 +508,14 @@ export function StoreImageForm({ storeId }: { storeId: string }) {
       <Submit pending={pending} label="Upload photograph" />
     </form>
   );
+}
+
+export function DemoStoreImageForm({ onImage }: { onImage: (file: File) => FranchiseActionState }) {
+  const [state, setState] = useState<FranchiseActionState>(initial);
+  return <form className={`${styles.panel} ${styles.form}`} onSubmit={event => { event.preventDefault(); const file = new FormData(event.currentTarget).get("image"); setState(file instanceof File && file.size ? onImage(file) : { ok: false, message: "Choose an image." }); }}>
+    <h2>Store photograph</h2>
+    <label className={styles.field}>JPEG, PNG or WebP · up to 6 MB<input name="image" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+    <Feedback state={state} />
+    <button className={styles.button}>Upload photograph</button>
+  </form>;
 }

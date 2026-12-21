@@ -13,12 +13,11 @@ import { ManagerInventoryBrowser } from "@/components/manager/ManagerInventoryBr
 import { AddStockForm, type DemoStockReceipt } from "@/components/manager/forms/AddStockForm";
 import { DemoCreateStaffScreen, ManageStaffAccountsScreen, type StaffDemoActions } from "@/components/manager/ManageStaffFlow";
 import { defaultStockTakeHistoryFilters } from "@/components/manager/StockTakeHistoryPage";
-import { DemoFranchiseHome } from "@/components/demo/DemoFranchiseHome";
+import { DemoFranchiseExperience } from "@/components/demo/DemoFranchiseExperience";
 import { ReceptionistPOS } from "@/components/receptionist/pos/ReceptionistPOS";
 import type { CartItem, SelectedPOSCustomer } from "@/components/receptionist/pos/pos-types";
 import type { POSReceipt } from "@/lib/pos-receipt";
 import type { POSPayment } from "@/lib/pos-payment";
-import franchiseStyles from "@/components/franchise/Franchise.module.css";
 import { categoryButtonOrder } from "@/lib/manager/options";
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
 import { baselineProducts, baselineReceipts, baselineSales, baselineSuppliers, type DemoSale } from "@/lib/demo/frontend-data";
@@ -38,6 +37,9 @@ import type { SupplierReceivedRow } from "@/lib/manager/supplier-dashboard";
 import type { OverviewFilters } from "@/lib/manager/supply-overview";
 import type { DirectoryFilters, TabFilters } from "@/lib/manager/supplier-dashboard";
 import { datePartsInTimeZone, pad } from "@/lib/manager/report-calendar";
+import { initialDemoFranchiseLogins, initialDemoFranchiseSales, initialDemoFranchiseStaff, initialDemoFranchiseStores, initialDemoSupplySnapshot, type DemoFranchiseSale } from "@/lib/demo/franchise-data";
+import type { FranchiseStaff, FranchiseStore, LoginRecord } from "@/lib/franchise/types";
+import type { SupplySnapshot } from "@/lib/master-supply/data";
 
 type Role = "Manager" | "Receptionist" | "Franchise Admin";
 type Section = "overview" | "inventory" | "suppliers" | "sales" | "pos" | "stores" | "add-stock" | "staff" | "staff-new" | "orders";
@@ -52,6 +54,11 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
   const [packageSizes, setPackageSizes] = useState<PackagingConfiguration[]>([{ id: "demo-package-1", name: "3.5g bag", weightGrams: 3.5 }, { id: "demo-package-2", name: "5g bag", weightGrams: 5 }, { id: "demo-package-3", name: "10g bag", weightGrams: 10 }]);
   const [suppliers, setSuppliers] = useState(() => baselineSuppliers.map((item) => ({ ...item })));
   const [supplierLedger, setSupplierLedger] = useState(() => initialDemoSupplierLedger(baselineProducts, baselineReceipts));
+  const [franchiseStores, setFranchiseStores] = useState<FranchiseStore[]>(() => initialDemoFranchiseStores());
+  const [franchiseStaff, setFranchiseStaff] = useState<FranchiseStaff[]>(() => initialDemoFranchiseStaff(initialDemoFranchiseStores()));
+  const [franchiseLogins, setFranchiseLogins] = useState<LoginRecord[]>(() => initialDemoFranchiseLogins(initialDemoFranchiseStores(), initialDemoFranchiseStaff(initialDemoFranchiseStores())));
+  const [franchiseSales, setFranchiseSales] = useState<DemoFranchiseSale[]>(() => initialDemoFranchiseSales(initialDemoFranchiseStores()));
+  const [supplySnapshot, setSupplySnapshot] = useState<SupplySnapshot>(() => initialDemoSupplySnapshot(initialDemoFranchiseStores()));
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(initialSupplierId ?? null);
   const [sales, setSales] = useState<DemoSale[]>(() => baselineSales.map((item) => ({ ...item })));
   const [receipts, setReceipts] = useState<POSReceipt[]>(() => baselineReceipts.map((item) => ({ ...item })));
@@ -109,6 +116,8 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
     setPackageSizes([{ id: "demo-package-1", name: "3.5g bag", weightGrams: 3.5 }, { id: "demo-package-2", name: "5g bag", weightGrams: 5 }, { id: "demo-package-3", name: "10g bag", weightGrams: 10 }]);
     setSuppliers(baselineSuppliers.map((item) => ({ ...item })));
     setSupplierLedger(initialDemoSupplierLedger(baselineProducts, baselineReceipts));
+    const stores = initialDemoFranchiseStores(); const people = initialDemoFranchiseStaff(stores);
+    setFranchiseStores(stores); setFranchiseStaff(people); setFranchiseLogins(initialDemoFranchiseLogins(stores, people)); setFranchiseSales(initialDemoFranchiseSales(stores)); setSupplySnapshot(initialDemoSupplySnapshot(stores));
     setSelectedSupplierId(null);
     setSales(baselineSales.map((item) => ({ ...item })));
     setReceipts(baselineReceipts.map((item) => ({ ...item })));
@@ -136,6 +145,7 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
     if (!account) return { ok: false, message: "Demo receptionist account not found." };
     const nextStatus = action === "grant" ? "active" : action === "restrict" ? "restricted" : "deactivated";
     setStaff(items => items.map(item => item.id === id ? { ...item, account_status: nextStatus, is_active: nextStatus === "active" } : item));
+    setFranchiseStaff(items => items.map(item => item.store_id === franchiseStores[0]?.id && item.full_name === account.full_name && item.role === "receptionist" ? { ...item, account_status: nextStatus } : item));
     if (activeStaffId === id && nextStatus !== "active") setActiveStaffId(staff.find(item => item.id !== id && item.account_status === "active")?.id ?? id);
     return { ok: true, message: `${account.full_name} is now ${nextStatus} in this demo.` };
   }
@@ -147,6 +157,7 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
     if (staff.some(item => item.full_name?.toLowerCase() === `${first} ${last}`.toLowerCase())) return { ok: false, message: "A demo receptionist with this name already exists." };
     const id = `demo-staff-${crypto.randomUUID()}`;
     setStaff(items => [...items, { id, first_name: first, surname: last, full_name: `${first} ${last}`, email: `${id}@example.test`, physical_address: null, account_status: "active", is_active: true, account_setup_complete: true, temporary_password_active: false, created_at: new Date().toISOString() }]);
+    if (franchiseStores[0]) setFranchiseStaff(items => [...items, { id, auth_user_id: id, store_id: franchiseStores[0].id, full_name: `${first} ${last}`, first_name: first, surname: last, email: `${id}@example.test`, phone_number: null, mobile_number: null, role: "receptionist", account_status: "active", assigned_at: new Date().toISOString(), created_at: new Date().toISOString() }]);
     return { ok: true, message: `${first} ${last} was added as a fictional receptionist.` };
   }
 
@@ -253,6 +264,20 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
       setLocations(current => { const next = { ...current }; for (const item of input.items) { const stock = next[item.productId]; if (!stock) continue; let amount = item.quantity; const floor = Math.max(0, stock.floor - amount); amount = Math.max(0, amount - stock.floor); const bank = Math.max(0, stock.bank - amount); next[item.productId] = { ...stock, floor, bank, total: floor + bank + stock.reserved }; } return next; });
       setSales((items) => [{ id, date: receipt.created_at.slice(0, 10), total, items: input.items.reduce((sum, item) => sum + item.quantity, 0), method: input.payment.method }, ...items]);
       setReceipts((items) => [receipt, ...items]);
+      if (franchiseStores[0]) setFranchiseSales(items => [{ storeId: franchiseStores[0].id, receipt, staffName: currentReceptionist?.full_name ?? "Thando Nkosi" }, ...items]);
+      if (franchiseStores[0]) setSupplySnapshot(current => {
+        const next = structuredClone(current);
+        for (const item of input.items) {
+          const master = next.products.find(product => product.name === item.name && product.category === item.categoryName);
+          const stock = master && next.stocks.find(row => row.store_id === franchiseStores[0].id && row.master_product_id === master.id);
+          if (!master || !stock) continue;
+          const sold = Math.min(item.quantity, stock.quantity);
+          stock.quantity -= sold; stock.sold_total += sold;
+          next.allocations.push({ sale_item_id: `${id}:${item.productId}`, sale_id: id, store_id: franchiseStores[0].id, master_product_id: master.id, quantity: sold, created_at: receipt.created_at,
+            pos_sale_items: { quantity: sold, line_total: sold * item.unitPrice }, pos_sales: { status: "completed", refunded_amount: 0, total: sold * item.unitPrice } });
+        }
+        return next;
+      });
       setSupplierLedger(current => ({ ...current, receiptStaffNames: { ...current.receiptStaffNames, [id]: currentReceptionist?.full_name ?? "Thando Nkosi" } }));
     }
     return receipt;
@@ -263,6 +288,8 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
     if (!original) return null;
     const updated: POSReceipt = { ...original, version: original.version + 1, payment_method: input.kind === "refund" ? original.payment_method : input.payment.method, cash_amount: input.kind === "refund" ? original.cash_amount : input.payment.cashAmount, card_amount: input.kind === "refund" ? original.card_amount : input.payment.cardAmount, refunded_amount: input.kind === "refund" ? original.total : original.refunded_amount, events: [...original.events, { id: crypto.randomUUID(), kind: input.kind, reason: input.reason, actor_name: currentReceptionist?.full_name ?? "Thando Nkosi", created_at: new Date().toISOString(), before_payment: { method: original.payment_method ?? "cash", cashAmount: original.cash_amount ?? 0, cardAmount: original.card_amount ?? 0 }, after_payment: input.payment, amount: input.kind === "refund" ? original.total : 0 }] };
     setReceipts((items) => items.map((item) => item.id === input.saleId ? updated : item));
+    setFranchiseSales(items => items.map(item => item.receipt.id === input.saleId ? { ...item, receipt: updated } : item));
+    if (input.kind === "refund") setSupplySnapshot(current => { const next = structuredClone(current); for (const allocation of next.allocations.filter(row => row.sale_id === input.saleId)) { const stock = next.stocks.find(row => row.store_id === allocation.store_id && row.master_product_id === allocation.master_product_id); if (stock) { stock.quantity += allocation.quantity; stock.sold_total = Math.max(0, stock.sold_total - allocation.quantity); } next.restocks.push({ id: crypto.randomUUID(), sale_item_id: allocation.sale_item_id, quantity: allocation.quantity, created_at: new Date().toISOString() }); } return next; });
     if (input.kind === "refund") setSales((items) => items.filter((item) => item.id !== input.saleId));
     return updated;
   }
@@ -435,31 +462,18 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
     }} />;
   }
 
-  if (role === "Franchise Admin" && section === "overview") {
-    return <main className={franchiseStyles.shell}>
-      <DashboardBackdrop variant="manager" image="/images/franchise/dashboard-wallpaper.webp" />
-      <header className={franchiseStyles.header}>
-        <span className={franchiseStyles.brand}><span>Green</span>Choice</span>
-        <span className={franchiseStyles.headerIdentity}><span>Franchise Admin</span><span className={franchiseStyles.headerRole}>Franchise Administrator</span></span>
-      </header>
-      <DemoFranchiseHome salesToday={totalSales} onAction={(action) => setSection(action === "sales" ? "sales" : action === "supply" ? "suppliers" : "stores")} />
-      <details className="fixed right-4 bottom-4 z-[90] rounded-full border border-lime-300/40 bg-black/80 text-white shadow-xl">
-        <summary className="cursor-pointer list-none px-4 py-3 text-xs font-black uppercase tracking-wider text-lime-300">Live Demo</summary>
-        <div className="absolute bottom-full right-0 mb-2 flex w-64 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d]/95 p-4 shadow-2xl"><label htmlFor="demo-franchise-role">Switch Role</label><select id="demo-franchise-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold">Reset Demo</button></div>
-      </details>
-    </main>;
-  }
+  if (role === "Franchise Admin") return <DemoFranchiseExperience stores={franchiseStores} setStores={setFranchiseStores} staff={franchiseStaff} setStaff={setFranchiseStaff} logins={franchiseLogins} sales={franchiseSales} supply={supplySnapshot} setSupply={setSupplySnapshot} onSwitchRole={chooseRole} onReset={reset} />;
 
   return (
     <main className={managerHome ? "gc-manager-dashboard-page relative isolate flex min-h-screen items-start px-4 pb-8 pt-20 text-white sm:px-6 sm:pt-10 lg:px-[clamp(2rem,8vw,8.5rem)] lg:pt-[clamp(3rem,10vh,7rem)]" : "relative isolate min-h-screen px-4 pb-12 pt-6 text-white sm:px-6 lg:px-10"}>
-      <DashboardBackdrop variant={role === "Receptionist" ? "receptionist" : role === "Franchise Admin" ? "admin" : "manager"} />
+      <DashboardBackdrop variant={role === "Receptionist" ? "receptionist" : "manager"} />
       <div className={managerHome ? "gc-manager-dashboard-shell mx-auto flex w-full max-w-[1180px] flex-col items-center" : "mx-auto w-full max-w-[1500px]"}>
         <header className={managerHome ? "absolute right-4 top-4 z-30 flex flex-wrap items-center justify-end gap-2 sm:right-6 sm:top-6" : "flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/15 bg-black/65 px-5 py-4 backdrop-blur-xl"}>
           {!managerHome && <div><p className="text-xs font-black uppercase tracking-[0.2em] text-lime-300">GreenChoice · Live Demo</p><h1 className="text-2xl font-black">{role}</h1></div>}
           {managerHome ? <details className="relative"><summary className="cursor-pointer list-none rounded-full border border-lime-300/40 bg-black/75 px-4 py-3 text-xs font-black uppercase tracking-wider text-lime-300">Live Demo</summary><div className="absolute right-0 top-full mt-2 flex w-64 flex-col gap-3 rounded-xl border border-white/20 bg-[#07140d]/95 p-4 shadow-2xl"><label className="text-sm font-semibold" htmlFor="demo-role">Switch Role</label><select id="demo-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold"><RotateCcw size={16} /> Reset Demo</button><a href="https://greenchoice-website.vercel.app/" className="rounded-lg bg-lime-400 px-3 py-2 text-center text-sm font-black text-[#081307]">Get GreenChoice</a></div></details> : <div className="flex flex-wrap items-center gap-2">{role === "Manager" && <button onClick={() => setSection("overview")} className="rounded-lg border border-white/25 bg-black/70 px-3 py-2 text-sm font-semibold">Back to Dashboard</button>}<label className="text-sm font-semibold" htmlFor="demo-role">Switch Role</label><select id="demo-role" value={role} onChange={(event) => chooseRole(event.target.value as Role)} className="rounded-lg border border-white/25 bg-[#0b1b13] px-3 py-2 text-white"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={reset} className="inline-flex items-center gap-2 rounded-lg border border-white/25 bg-black/70 px-3 py-2 text-sm font-semibold hover:border-lime-300"><RotateCcw size={16} /> Reset Demo</button><a href="https://greenchoice-website.vercel.app/" className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-black text-[#081307]">Get GreenChoice</a></div>}
         </header>
         <p role="status" className={managerHome ? "sr-only" : "mt-3 rounded-lg border border-lime-300/25 bg-black/50 px-4 py-2 text-sm text-white/80"}>{notice}</p>
-        {role !== "Manager" && <nav aria-label="Demo pages" className="my-6 flex flex-wrap gap-2">{navigation.map(([id, label, Icon]) => <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold backdrop-blur ${section === id ? "border-lime-300 bg-lime-400/20 text-lime-100" : "border-white/20 bg-black/55 hover:border-lime-300/60"}`}><Icon size={18} />{label}</button>)}</nav>}
+        {role === "Receptionist" && <nav aria-label="Demo pages" className="my-6 flex flex-wrap gap-2">{navigation.map(([id, label, Icon]) => <button key={id} onClick={() => setSection(id)} aria-current={section === id ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold backdrop-blur ${section === id ? "border-lime-300 bg-lime-400/20 text-lime-100" : "border-white/20 bg-black/55 hover:border-lime-300/60"}`}><Icon size={18} />{label}</button>)}</nav>}
 
         {managerHome && <><ManagerWelcomePanel greeting="Good morning," managerName="Manager" roleLabel="Store Manager" totalSalesToday={salesToday} loggedInToday={loggedInToday} /><ManagerDashboardActions pendingOrdersEnabled pendingOrderCount={0} hrefOverrides={{ orders: "/demo", products: "/demo", inventory: "/demo", suppliers: "/demo", staff: "/demo", sales: "/demo", serve: "/demo" }} onAction={openManagerAction} /></>}
 
@@ -468,7 +482,7 @@ export function FrontendDemo({ initialSupplierId, initialSupplierDirectory = fal
 
         {section === "add-stock" && <section className="mx-auto w-full max-w-[880px] rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="text-2xl font-black">Add Stock</h2><p className="mt-2 text-white/65">Register a simulated delivery for the demo store.</p><form className="mt-6 grid gap-4" onSubmit={(event) => { event.preventDefault(); if (!stockProductId || !Number.isSafeInteger(stockAmount) || stockAmount <= 0) return; changeStock(stockProductId, stockAmount); setNotice(`Added ${stockAmount} demonstration units.`); setSection("inventory"); }}><label className="grid gap-1 text-sm font-bold">Product<select value={stockProductId} onChange={(event) => setStockProductId(event.target.value)} className="rounded-lg border border-white/25 bg-[#0b1b13] p-3">{products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.categoryName}</option>)}</select></label><label className="grid gap-1 text-sm font-bold">Quantity<input type="number" min="1" step="1" value={stockAmount} onChange={(event) => setStockAmount(Number(event.target.value))} className="rounded-lg border border-white/25 bg-black/40 p-3" /></label><button type="submit" className="rounded-lg bg-lime-400 px-4 py-3 font-black text-black">Add Stock</button></form></section>}
 
-        {section === "inventory" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="mb-4 text-2xl font-black">{role === "Franchise Admin" ? "Franchise Inventory" : "Manage Inventory"}</h2><div className="mb-4 flex flex-wrap gap-3"><input aria-label="Search inventory" placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-56 flex-1 rounded-lg border border-white/20 bg-black/40 px-3 py-2" /><select aria-label="Filter category" value={category} onChange={(event) => setCategory(event.target.value)} className="rounded-lg border border-white/20 bg-[#0b1b13] px-3 py-2">{categories.map((item) => <option key={item}>{item}</option>)}</select></div><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="border-b border-white/25 text-white/60"><tr><th className="py-3">Product</th><th>Category</th><th>Price</th><th>Bank & Floor</th><th>Actions</th></tr></thead><tbody>{visible.map((product) => <tr key={product.id} className="border-b border-white/10"><td className="py-3 font-bold">{product.name}</td><td>{product.categoryName} · {product.subcategory}</td><td>{money(product.sellingPrice)}</td><td>{product.quantityAvailable} units</td><td className="space-x-2"><button onClick={() => changeStock(product.id, 1)} className="rounded border border-lime-300/50 px-2 py-1">Add Stock</button><button onClick={() => changeStock(product.id, -1)} className="rounded border border-white/30 px-2 py-1">Transfer</button><button onClick={() => setSelected(product)} className="rounded border border-white/30 px-2 py-1">Edit</button></td></tr>)}</tbody></table></div></section>}
+        {section === "inventory" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="mb-4 text-2xl font-black">Manage Inventory</h2><div className="mb-4 flex flex-wrap gap-3"><input aria-label="Search inventory" placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-56 flex-1 rounded-lg border border-white/20 bg-black/40 px-3 py-2" /><select aria-label="Filter category" value={category} onChange={(event) => setCategory(event.target.value)} className="rounded-lg border border-white/20 bg-[#0b1b13] px-3 py-2">{categories.map((item) => <option key={item}>{item}</option>)}</select></div><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="border-b border-white/25 text-white/60"><tr><th className="py-3">Product</th><th>Category</th><th>Price</th><th>Bank & Floor</th><th>Actions</th></tr></thead><tbody>{visible.map((product) => <tr key={product.id} className="border-b border-white/10"><td className="py-3 font-bold">{product.name}</td><td>{product.categoryName} · {product.subcategory}</td><td>{money(product.sellingPrice)}</td><td>{product.quantityAvailable} units</td><td className="space-x-2"><button onClick={() => changeStock(product.id, 1)} className="rounded border border-lime-300/50 px-2 py-1">Add Stock</button><button onClick={() => changeStock(product.id, -1)} className="rounded border border-white/30 px-2 py-1">Transfer</button><button onClick={() => setSelected(product)} className="rounded border border-white/30 px-2 py-1">Edit</button></td></tr>)}</tbody></table></div></section>}
 
         {section === "suppliers" && <section className="rounded-2xl border border-white/20 bg-black/70 p-5"><h2 className="mb-4 text-2xl font-black">Supplier Management</h2><div className="grid gap-4 md:grid-cols-3">{suppliers.map((supplier) => <article key={supplier.id} className="rounded-xl border border-white/20 bg-white/5 p-5"><h3 className="text-xl font-bold">{supplier.name}</h3><p className="text-white/60">{supplier.category}</p><p className="my-4">Outstanding: {money(supplier.balance)}</p><button onClick={() => { setSuppliers((items) => items.map((item) => item.id === supplier.id ? { ...item, balance: Math.max(0, item.balance - 100) } : item)); setNotice(`Simulated R100 supplier payment recorded for ${supplier.name}.`); }} className="rounded-lg border border-lime-300/60 px-3 py-2 font-semibold">Record R100 Payment</button></article>)}</div></section>}
 

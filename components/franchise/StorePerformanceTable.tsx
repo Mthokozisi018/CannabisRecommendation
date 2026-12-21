@@ -17,13 +17,14 @@ type SortColumn = "Store" | "Store Manager" | "Location" | "Status";
 const managerName = (manager: StoreRow["managers"][number]) => manager.full_name?.trim() || manager.email;
 const location = (store: FranchiseStore) => [store.city, store.province].filter(Boolean).join(", ");
 
-export function StorePerformanceTable({ stores, period, snapshot, header, search, revenueControl }: {
+export function StorePerformanceTable({ stores, period, snapshot, header, search, revenueControl, onDemoStore }: {
   stores: StoreRow[];
   period: OverviewPeriod;
   snapshot: DailySnapshot;
   header: React.ReactNode;
   search: string;
   revenueControl: React.ReactNode;
+  onDemoStore?: (id: string) => void;
 }) {
   const [sort, setSort] = useState<{ column: SortColumn; descending: boolean } | null>(null);
   const totals = periodStoreTotals(snapshot.daily, period);
@@ -66,7 +67,7 @@ export function StorePerformanceTable({ stores, period, snapshot, header, search
           <td className={styles.performanceRevenue}>{money(totals.get(store.id)?.revenue || 0)}</td>
           <td><Status active={store.is_active && store.store_access_status === "active"} /></td>
           <td>{dateLabel(store.created_at)}</td>
-          <td><Link className={styles.performanceView} href={`/dashboard/franchise/sales/${store.id}?from=${period.from}&to=${period.to}` as never} aria-label={`View Store ${store.name}`}>View Store <ArrowRight size={18} aria-hidden="true" /></Link></td>
+          <td><Link className={styles.performanceView} href={onDemoStore ? "/demo" : `/dashboard/franchise/sales/${store.id}?from=${period.from}&to=${period.to}` as never} prefetch={onDemoStore ? false : undefined} onClick={onDemoStore ? event => { event.preventDefault(); onDemoStore(store.id); } : undefined} aria-label={`View Store ${store.name}`}>View Store <ArrowRight size={18} aria-hidden="true" /></Link></td>
         </tr>)}</tbody>
       </table>
     </div>

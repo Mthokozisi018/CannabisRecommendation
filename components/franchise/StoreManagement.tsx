@@ -11,20 +11,32 @@ import {
   StaffEditForm,
   StoreForm,
   StoreImageForm,
+  DemoStoreImageForm,
 } from "./Forms";
 import { ManagerLoginHistory } from "./ManagerLoginHistory";
 import type { ManagerLoginPage } from "@/lib/franchise/manager-login-history";
+import type { ManagerLoginFilters } from "@/lib/franchise/manager-login-history";
+import type { FranchiseActionState } from "@/lib/franchise/types";
 import styles from "./Franchise.module.css";
+export type StoreManagementDemo = {
+  loadHistory: (filters: ManagerLoginFilters) => ManagerLoginPage;
+  saveStore: (form: FormData, store?: FranchiseStore) => FranchiseActionState;
+  createStaff: (storeId: string, role: "manager" | "receptionist", form: FormData) => FranchiseActionState;
+  updateStaff: (id: string, action: string, form: FormData) => FranchiseActionState;
+  imageStore: (file: File) => FranchiseActionState;
+};
 export function StoreManagement({
   store,
   staff,
   logins,
   managerHistory,
+  demo,
 }: {
   store: FranchiseStore;
   staff: FranchiseStaff[];
   logins: LoginRecord[];
   managerHistory: ManagerLoginPage;
+  demo?: StoreManagementDemo;
 }) {
   const [tab, setTab] = useState("Manager Login History"),
     [editing, setEditing] = useState(false),
@@ -89,7 +101,7 @@ export function StoreManagement({
         aria-labelledby={`tab-${tab.replaceAll(" ", "-")}`}
       >
         {tab === "Manager Login History" ? (
-          <ManagerLoginHistory key={store.id} storeId={store.id} managers={managers} initialPage={managerHistory} />
+          <ManagerLoginHistory key={store.id} storeId={store.id} managers={managers} initialPage={managerHistory} demoLoad={demo?.loadHistory} />
         ) : null}
         {tab === "Staff Management" ? (
           <>
@@ -241,9 +253,9 @@ export function StoreManagement({
           <>
             {editing ? (
               <>
-                <StoreForm store={store} onCancel={() => setEditing(false)} />
+                <StoreForm store={store} onCancel={() => setEditing(false)} demo={demo ? { save: demo.saveStore, onManage: () => setEditing(false) } : undefined} />
                 <div className={styles.section}>
-                  <StoreImageForm storeId={store.id} />
+                  {demo ? <DemoStoreImageForm onImage={demo.imageStore} /> : <StoreImageForm storeId={store.id} />}
                 </div>
               </>
             ) : (
@@ -307,6 +319,7 @@ export function StoreManagement({
                   ? managers.length >= 3
                   : receptionists.length >= 5
               }
+              demo={demo ? { create: demo.createStaff } : undefined}
             />
           </div>
         ) : null}
@@ -316,6 +329,7 @@ export function StoreManagement({
               key={selected.id}
               person={selected}
               onCancel={() => setSelected(null)}
+              demo={demo ? { update: demo.updateStaff } : undefined}
             />
           </div>
         ) : null}

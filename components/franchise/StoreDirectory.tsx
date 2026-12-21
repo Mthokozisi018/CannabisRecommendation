@@ -10,9 +10,11 @@ import styles from "./Franchise.module.css";
 export function StoreDirectory({
   stores,
   staff,
+  demo,
 }: {
   stores: FranchiseStore[];
   staff: FranchiseStaff[];
+  demo?: { onManage: (id: string) => void; onAdd: () => void };
 }) {
   useEffect(() => { notifyStoresLoading(storesLoadingReady); }, [stores, staff]);
   const searchParams = useSearchParams();
@@ -83,7 +85,9 @@ export function StoreDirectory({
                   <span>{store.store_phone_number || "No phone recorded"}</span>
                 </p>
                 <Link
-                  href={`/dashboard/franchise/stores/${store.id}${managementQuery.size ? `?${managementQuery}` : ""}` as never}
+                  href={demo ? "/demo" : `/dashboard/franchise/stores/${store.id}${managementQuery.size ? `?${managementQuery}` : ""}` as never}
+                  prefetch={demo ? false : undefined}
+                  onClick={demo ? event => { event.preventDefault(); demo.onManage(store.id); } : undefined}
                   className={`${styles.button} ${styles.storeCardManage}`}
                 >
                   Manage Store →
@@ -101,7 +105,9 @@ export function StoreDirectory({
           </Empty>
           <Link
             className={styles.button}
-            href={"/dashboard/franchise/stores/new" as never}
+            href={demo ? "/demo" : "/dashboard/franchise/stores/new" as never}
+            prefetch={demo ? false : undefined}
+            onClick={demo ? event => { event.preventDefault(); demo.onAdd(); } : undefined}
           >
             Add Store
           </Link>

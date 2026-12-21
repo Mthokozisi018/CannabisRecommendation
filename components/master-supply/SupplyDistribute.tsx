@@ -2,14 +2,13 @@
 
 import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, ClipboardList, Package, Search, Store, Truck, X } from "lucide-react";
 import { displaySubcategory, subcategoryKey } from "@/components/receptionist/pos/pos-helpers";
 import { CULTIVATION_TYPES, PRODUCT_SUBCATEGORIES } from "@/lib/manager/options";
 import type { MasterProduct, SupplySnapshot } from "@/lib/master-supply/data";
 import { filterSupplyProducts, SUPPLY_CATEGORIES, supplySubcategories, type SupplyCategory } from "@/lib/master-supply/product-filters";
 import { getPreRollCultivationCardImage, getProductImage } from "@/lib/product-images";
-import { BASE, location, Notice, number, useSupplyMutation } from "./shared";
+import { BASE, location, Notice, number, SupplyLink, useSupplyMutation } from "./shared";
 import styles from "./MasterSupply.module.css";
 
 const steps = [
@@ -99,7 +98,7 @@ export function SupplyDistribute({ snapshot, requestId }: { snapshot: SupplySnap
       <Package size={33} aria-hidden="true" /><h2>Distribution created</h2>
       <p>Stock is reserved. Dispatch it from Distribution History when it leaves central custody.</p>
       <p className={styles.muted}>Reference: {createdId}</p>
-      <Link className={`${styles.button} ${styles.primary}`} href={`${BASE}/history` as never}>View Distribution History <ArrowRight size={17} /></Link>
+      <SupplyLink className={`${styles.button} ${styles.primary}`} href={`${BASE}/history` as never}>View Distribution History <ArrowRight size={17} /></SupplyLink>
     </section> : null}
 
     {step === "review" ? <section className={`${styles.panel} ${styles.distributionReview}`}>
@@ -180,7 +179,7 @@ export function SupplyDistribute({ snapshot, requestId }: { snapshot: SupplySnap
         <div className={styles.distributionNotes}><label htmlFor="distribution-notes">Additional Notes (Optional)</label><textarea id="distribution-notes" maxLength={500} value={notes} placeholder="Add any notes for this distribution..." onChange={event => setNotes(event.target.value)} /></div>
         {invalidQuantity ? <Notice message="One or more quantities exceed available or approved stock." error /> : null}
         <Notice message={mutation.message} error={mutation.error} />
-        <div className={styles.distributionSummaryActions}><button type="button" className={`${styles.button} ${styles.primary}`} disabled={!validSelection} onClick={review}>Continue to Review <ArrowRight size={17} /></button><Link className={styles.button} href={BASE as never}>Cancel</Link></div>
+        <div className={styles.distributionSummaryActions}><button type="button" className={`${styles.button} ${styles.primary}`} disabled={!validSelection} onClick={review}>Continue to Review <ArrowRight size={17} /></button><SupplyLink className={styles.button} href={BASE as never}>Cancel</SupplyLink></div>
       </aside>
     </div> : null}
   </div>;

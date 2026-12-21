@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { SupplySnapshot } from "@/lib/master-supply/data";
-import { BASE } from "./shared";
+import { BASE, SupplyLink } from "./shared";
 import { SupplyOverview } from "./SupplyOverview";
 import { SupplyInventory } from "./SupplyInventory";
 import { SupplyDistribute } from "./SupplyDistribute";
@@ -53,9 +52,9 @@ export function MasterSupplyPage({ mode, snapshot, requestId, storeId }: { mode:
             ? {source:"/images/franchise/supply-performance-heading.png",viewBox:"0 175 2171 380"}
             : null;
   return <div className={styles.page}>
-    {mode==="overview"||artwork?null:<Link className={styles.back} href={BASE as never}>← Back to Master Supply Management</Link>}
+    {mode==="overview"||artwork?null:<SupplyLink className={styles.back} href={BASE as never}>← Back to Master Supply Management</SupplyLink>}
     {mode!=="overview"&&mode!=="store"&&!artwork?<div className={styles.heading}><div><h1>{title}</h1><p>{description}</p></div></div>:null}
-    {artwork?<header className={`${styles.overviewHeader} ${styles.supplySubpageHero}`}><Link className={`${styles.back} ${styles.overviewBack}`} href={BASE as never}><ArrowLeft size={17}/> Back to Master Supply Management</Link><div className={styles.overviewTitle}><h1 aria-label={title}><svg className={styles.overviewTitleArt} viewBox={artwork.viewBox} aria-hidden="true"><image href={artwork.source} width={mode==="store"?"2171":"2172"} height="724"/></svg></h1><p>{description}</p></div></header>:null}
+    {artwork?<header className={`${styles.overviewHeader} ${styles.supplySubpageHero}`}><SupplyLink className={`${styles.back} ${styles.overviewBack}`} href={BASE as never}><ArrowLeft size={17}/> Back to Master Supply Management</SupplyLink><div className={styles.overviewTitle}><h1 aria-label={title}><svg className={styles.overviewTitleArt} viewBox={artwork.viewBox} aria-hidden="true"><image href={artwork.source} width={mode==="store"?"2171":"2172"} height="724"/></svg></h1><p>{description}</p></div></header>:null}
     {mode==="overview" ? <SupplyOverview snapshot={snapshot} /> : null}
     {mode==="inventory" ? <SupplyInventory snapshot={snapshot} /> : null}
     {mode==="distribute" ? <SupplyDistribute snapshot={snapshot} requestId={requestId} /> : null}

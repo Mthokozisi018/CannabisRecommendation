@@ -27,6 +27,7 @@ export function StoreSalesOverview({
   lowStock,
   now,
   historyStart,
+  demo,
 }: {
   store: FranchiseStore;
   managers: string;
@@ -36,23 +37,24 @@ export function StoreSalesOverview({
   lowStock: { id: string; name: string; quantity: number; threshold: number }[];
   now: string;
   historyStart?: string | null;
+  demo?: { loadRevenue: (period: { from: string; to: string }) => Promise<DailySnapshot>; loadDetails: (period: { from: string; to: string }) => Promise<Details> };
 }) {
   useEffect(() => { notifySalesLoading(salesLoadingReady); }, []);
   const revenueLoader = useMemo(
     () =>
       createOverviewRangeLoader(snapshot, (period) =>
-        loadStoreRevenuePeriod(store.id, period),
+        demo ? demo.loadRevenue(period) : loadStoreRevenuePeriod(store.id, period),
       ),
-    [snapshot, store.id],
+    [snapshot, store.id, demo],
   );
   const detailLoader = useMemo(
     () =>
       createOverviewRangeLoader(
         details,
-        (period) => loadStoreDetailPeriod(store.id, period),
+        (period) => demo ? demo.loadDetails(period) : loadStoreDetailPeriod(store.id, period),
         true,
       ),
-    [details, store.id],
+    [details, store.id, demo],
   );
   const initial = overviewPeriod("custom", details, new Date(now), historyStart);
   const month = overviewPeriod("month", {}, new Date(now));

@@ -2,13 +2,12 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { CheckCircle2, Clock3, ListFilter, PackageCheck, Search, XCircle } from "lucide-react";
 import { FRANCHISE_STORE_IMAGE } from "@/lib/franchise/types";
 import type { SupplyRequest, SupplySnapshot, SupplyStore } from "@/lib/master-supply/data";
 import { filterSupplyRequests, type RequestPeriod } from "@/lib/master-supply/request-filters";
 import { outstandingSupplyRequests } from "@/lib/master-supply/overview-metrics";
-import { BASE, location, Notice, number, Pager, ProductLabel, stamp, Status, useSupplyMutation } from "./shared";
+import { BASE, location, Notice, number, Pager, ProductLabel, stamp, Status, SupplyLink, useSupplyMutation } from "./shared";
 import styles from "./MasterSupply.module.css";
 
 const periods: { value: RequestPeriod; label: string }[] = [
@@ -150,7 +149,7 @@ export function SupplyRequests({ snapshot, initialStoreId, initialRequestId }: {
                 {reviewable ? <button type="button" className={styles.button} disabled={mutation.busy} onClick={() => partial ? decide(request, "partial") : (setPartial(true), setAmounts({}), setValidation(""))}>{partial ? "Save Partial Approval" : "Partially Approve"}</button> : null}
                 {partial ? <button type="button" className={styles.button} onClick={() => { setPartial(false); setValidation(""); }}>Cancel Edit</button> : null}
                 {reviewable ? <button type="button" className={`${styles.button} ${styles.danger}`} disabled={mutation.busy} onClick={() => { setRejecting(true); setPartial(false); }}>Reject Request</button> : null}
-                {convertible ? <Link className={`${styles.button} ${styles.requestConvert}`} href={`${BASE}/distribute?requestId=${request.id}` as never}>Convert to Distribution</Link> : null}
+                {convertible ? <SupplyLink className={`${styles.button} ${styles.requestConvert}`} href={`${BASE}/distribute?requestId=${request.id}` as never}>Convert to Distribution</SupplyLink> : null}
               </div>
             </div></td></tr> : null}
           </Fragment>;
