@@ -8,7 +8,8 @@ import { currentCalendarKpiBounds, datePartsInTimeZone, pad } from "@/lib/manage
 
 export type DemoSupplier = { profile: SupplierSummary; supplyType: "Consignment" | "Direct Purchase" };
 export type DemoSupplierPayment = SupplierPaymentRow & { allocationIds: string[] };
-export type DemoSupplierLedger = { anchorDate: string; suppliers: DemoSupplier[]; allocations: Record<string, number>; payments: DemoSupplierPayment[] };
+export type DemoSupplierSoldRow = SupplierSoldRow & { supplier_id: string };
+export type DemoSupplierLedger = { anchorDate: string; suppliers: DemoSupplier[]; allocations: Record<string, number>; payments: DemoSupplierPayment[]; initialQuantities: Record<string, number>; deliveries: Array<{ supplierId: string; row: SupplierReceivedRow }>; supplierAssignments: Record<string, string>; supplierUnitCosts: Record<string, number>; supplyArrangements: Record<string, "purchase" | "consignment"> };
 const fictional = [
   ["Emerald Gardens", "Consignment", "Nandi Maseko", "081 555 0201", "emerald@example.test"],
   ["Evergreen Supply", "Direct Purchase", "David Nkosi", "081 555 0202", "evergreen@example.test"],
@@ -45,7 +46,8 @@ export function initialDemoSupplierLedger(products: ReceptionistProduct[], recei
       products: own.map((product) => ({ id: product.id, name: product.name, category: product.categoryName, subcategory: product.subcategory, strainType: product.strainType, cultivationType: product.cultivationType, currentStock: product.quantityAvailable, imageUrl: product.imageUrl }))
     } };
   });
-  const sold = allSoldRows({ anchorDate, suppliers, allocations: {}, payments: [] }, products, receipts);
+  const initialQuantities = Object.fromEntries(products.map(product => [product.id, product.quantityAvailable]));
+  const sold = allSoldRows({ anchorDate, suppliers, allocations: {}, payments: [], initialQuantities, deliveries: [], supplierAssignments: {}, supplierUnitCosts: {}, supplyArrangements: {} }, products, receipts);
   const allocations: Record<string, number> = {};
   const payments: DemoSupplierPayment[] = [];
   sold.forEach((row, index) => {
@@ -56,25 +58,27 @@ export function initialDemoSupplierLedger(products: ReceptionistProduct[], recei
     allocations[row.id] = paid;
     payments.push({ id: `demo-payment-${index}`, payment_date: localDay(row.sold_at), created_at: row.sold_at, amount: paid, payment_method: index % 2 ? "EFT" : "Cash", payment_reference: `DEMO-PAY-${index + 1}`, notes: "Fictional supplier payment", remaining_balance: round(row.net_liability - paid), entry_kind: "payment", reverses_payment_id: null, recorded_by: "Demo Manager", payment_status: "Paid", allocationIds: [row.id] });
   });
-  return { anchorDate, suppliers, allocations, payments };
+  return { anchorDate, suppliers, allocations, payments, initialQuantities, deliveries: [], supplierAssignments: {}, supplierUnitCosts: {}, supplyArrangements: {} };
 }
 
-export function allSoldRows(ledger: DemoSupplierLedger, products: ReceptionistProduct[], receipts: POSReceipt[]): SupplierSoldRow[] {
-  const result: SupplierSoldRow[] = [];
+export function allSoldRows(ledger: DemoSupplierLedger, products: ReceptionistProduct[], receipts: POSReceipt[]): DemoSupplierSoldRow[] {
+  const result: DemoSupplierSoldRow[] = [];
   receipts.forEach((receipt, receiptIndex) => receipt.items.forEach((item) => {
     const product = productForItem(products, item);
     if (!product) return;
-    const supplier = ledger.suppliers[supplierForProduct(product)];
+    const assignedId = receipt.id.startsWith("DEMO-HIST-") ? null : ledger.supplierAssignments[product.id];
+    const supplier = assignedId ? ledger.suppliers.find(entry => entry.profile.id === assignedId) : ledger.suppliers[supplierForProduct(product)];
     if (!supplier) return;
-    const supplierCost = round(product.sellingPrice * 0.6);
-    const liability = supplier.supplyType === "Consignment" ? round(supplierCost * item.quantity * Math.max(0, 1 - receipt.refunded_amount / Math.max(1, receipt.total))) : 0;
+    const supplierCost = assignedId ? ledger.supplierUnitCosts[product.id] ?? round(product.sellingPrice * 0.6) : round(product.sellingPrice * 0.6);
+    const supplyType = assignedId ? ledger.supplyArrangements[product.id] ?? (supplier.supplyType === "Consignment" ? "consignment" : "purchase") : supplier.supplyType === "Consignment" ? "consignment" : "purchase";
+    const liability = supplyType === "consignment" ? round(supplierCost * item.quantity * Math.max(0, 1 - receipt.refunded_amount / Math.max(1, receipt.total))) : 0;
     const id = `${receipt.id}:${item.id}`;
     const paid = Math.min(liability, ledger.allocations[id] || 0);
-    result.push({ id, sale_id: receipt.id, sold_at: receipt.created_at, product_name: product.name, image_url: product.imageUrl,
+    result.push({ id, supplier_id: supplier.profile.id, sale_id: receipt.id, sold_at: receipt.created_at, product_name: product.name, image_url: product.imageUrl,
       category: product.categoryName, package_size_grams: product.packageSizeGrams ?? null, unit: unit(product), quantity: item.quantity,
-      supply_type: supplier.supplyType === "Consignment" ? "consignment" : "purchase", supplier_unit_cost: supplierCost,
+      supply_type: supplyType, supplier_unit_cost: supplierCost,
       selling_price: item.unit_price, supplier_amount: round(supplierCost * item.quantity), net_liability: liability,
-      allocated_payment: paid, payment_status: supplier.supplyType === "Direct Purchase" ? "Not Applicable" : liability <= 0 || paid >= liability ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid",
+      allocated_payment: paid, payment_status: supplyType === "purchase" ? "Not Applicable" : liability <= 0 || paid >= liability ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid",
       customer_name: receipt.customer?.full_name || buyerNames[receiptIndex % buyerNames.length], customer_phone: receipt.customer?.phone_display || null,
       receptionist: receipt.id.startsWith("DEMO-HIST-") ? ["Lerato", "Naledi", "Thabo", "Amina"][receiptIndex % 4] : "Demo Receptionist", refunded_amount: receipt.refunded_amount
     });
@@ -84,45 +88,52 @@ export function allSoldRows(ledger: DemoSupplierLedger, products: ReceptionistPr
 
 function supplierProducts(ledger: DemoSupplierLedger, supplierId: string, products: ReceptionistProduct[]) {
   const supplier = ledger.suppliers.find((item) => item.profile.id === supplierId);
-  return supplier ? products.filter((product) => supplierForProduct(product) === ledger.suppliers.indexOf(supplier)) : [];
+  const ids = new Set(supplier?.profile.products.map(product => product.id) ?? []);
+  return supplier ? products.filter(product => ids.has(product.id)) : [];
 }
 export function demoSupplierReceived(ledger: DemoSupplierLedger, supplierId: string, products: ReceptionistProduct[], receipts: POSReceipt[]): SupplierReceivedRow[] {
-  const sold = allSoldRows(ledger, products, receipts);
+  const sold = allSoldRows(ledger, products, receipts).filter(row => row.sale_id.startsWith("DEMO-HIST-"));
   const own = supplierProducts(ledger, supplierId, products);
-  return own.map((product, index) => {
-    const soldQty = sold.filter((row) => row.product_name === product.name && row.category === product.categoryName).reduce((sum, row) => sum + row.quantity, 0);
-    const quantity = product.quantityAvailable + soldQty;
+  const baseline = own.filter(product => product.id in ledger.initialQuantities).map((product, index) => {
+    const soldQty = sold.filter((row) => row.supplier_id === supplierId && row.product_name === product.name && row.category === product.categoryName).reduce((sum, row) => sum + row.quantity, 0);
+    const quantity = ledger.initialQuantities[product.id] + soldQty;
     const unitCost = round(product.sellingPrice * 0.6);
     const date = new Date(`${ledger.anchorDate}T14:00:00Z`); date.setUTCDate(date.getUTCDate() - 1 - index * 4);
     return { id: `received-${supplierId}-${product.id}`, product_name: product.name, image_url: product.imageUrl, category: product.categoryName, package_size_grams: product.packageSizeGrams ?? null,
       unit: unit(product), quantity, supply_type: ledger.suppliers.find((item) => item.profile.id === supplierId)?.supplyType === "Consignment" ? "consignment" : "purchase",
       unit_cost: unitCost, line_total: round(quantity * unitCost), received_at: date.toISOString(), received_by: ["Demo Manager", "Lerato", "Naledi"][index % 3], delivery_reference: `DEMO-DEL-${supplierId}-${index % 4 + 1}` };
   });
+  return [...ledger.deliveries.filter(entry => entry.supplierId === supplierId).map(entry => entry.row), ...baseline];
 }
 
 export function demoSupplierRemaining(ledger: DemoSupplierLedger, supplierId: string, products: ReceptionistProduct[], receipts: POSReceipt[]): SupplierRemainingRow[] {
-  const sold = allSoldRows(ledger, products, receipts);
+  const allocated = new Map<string, number>();
   return demoSupplierReceived(ledger, supplierId, products, receipts).map((row) => {
-    const product = products.find((item) => item.name === row.product_name && item.categoryName === row.category)!;
-    const soldQty = sold.filter((item) => item.product_name === row.product_name && item.category === row.category).reduce((sum, item) => sum + item.quantity, 0);
+    const product = products.find((item) => item.name === row.product_name && item.categoryName === row.category && (item.packageSizeGrams ?? null) === row.package_size_grams);
+    const key = `${row.product_name}|${row.category}|${row.package_size_grams}`;
+    const remaining = Math.min(row.quantity, Math.max(0, (product?.quantityAvailable ?? 0) - (allocated.get(key) ?? 0)));
+    allocated.set(key, (allocated.get(key) ?? 0) + remaining);
+    const soldQty = Math.max(0, row.quantity - remaining);
     return { id: row.id, product_name: row.product_name, image_url: row.image_url, category: row.category, package_size_grams: row.package_size_grams,
-      unit: row.unit, original_quantity: row.quantity, sold_quantity: soldQty, other_adjustments: 0, bank_quantity: product.quantityAvailable, floor_quantity: 0, reserved_quantity: 0,
-      remaining_quantity: product.quantityAvailable, unit_cost: row.unit_cost, remaining_value: round(product.quantityAvailable * row.unit_cost), supply_type: row.supply_type };
+      unit: row.unit, original_quantity: row.quantity, sold_quantity: soldQty, other_adjustments: 0, bank_quantity: 0, floor_quantity: remaining, reserved_quantity: 0,
+      remaining_quantity: remaining, unit_cost: row.unit_cost, remaining_value: round(remaining * row.unit_cost), supply_type: row.supply_type };
   });
 }
 
 export function demoSupplierOverview(ledger: DemoSupplierLedger, supplierId: string, products: ReceptionistProduct[], receipts: POSReceipt[]): SupplierOverview {
   const supplier = ledger.suppliers.find((item) => item.profile.id === supplierId)!;
-  const ownSold = allSoldRows(ledger, products, receipts).filter((row) => supplierProducts(ledger, supplierId, products).some((product) => product.name === row.product_name && product.categoryName === row.category));
+  const ownSold = allSoldRows(ledger, products, receipts).filter((row) => row.supplier_id === supplierId);
   const received = demoSupplierReceived(ledger, supplierId, products, receipts);
   const remaining = demoSupplierRemaining(ledger, supplierId, products, receipts);
   const group = (rows: { quantity: number; unit: string }[]): QuantityGroup => ({ grams: rows.filter((row) => row.unit === "grams").reduce((sum, row) => sum + row.quantity, 0), packages: rows.filter((row) => row.unit === "packages").reduce((sum, row) => sum + row.quantity, 0), units: rows.filter((row) => row.unit === "units").reduce((sum, row) => sum + row.quantity, 0) });
   const liabilities = round(ownSold.reduce((sum, row) => sum + row.net_liability, 0));
   const paid = round(ownSold.reduce((sum, row) => sum + row.allocated_payment, 0));
-  const consignment = supplier.supplyType === "Consignment";
+  const consignmentReceived = received.filter(row => row.supply_type === "consignment");
+  const consignmentSold = ownSold.filter(row => row.supply_type === "consignment");
+  const consignmentRemaining = remaining.filter(row => row.supply_type === "consignment");
   const zero: QuantityGroup = { grams: 0, packages: 0, units: 0 };
   return { supplier: { id: supplierId, name: supplier.profile.name, phone: supplier.profile.phone, email: supplier.profile.email, contact_person: supplier.profile.contactPerson, status: supplier.profile.status },
-    received: consignment ? group(received) : zero, sold: consignment ? group(ownSold) : zero, remaining: consignment ? group(remaining.map((row) => ({ quantity: row.remaining_quantity, unit: row.unit }))) : zero,
+    received: consignmentReceived.length ? group(consignmentReceived) : zero, sold: consignmentSold.length ? group(consignmentSold) : zero, remaining: consignmentRemaining.length ? group(consignmentRemaining.map((row) => ({ quantity: row.remaining_quantity, unit: row.unit }))) : zero,
     liabilities, paid, outstanding: round(Math.max(0, liabilities - paid)), credit: 0 };
 }
 
@@ -136,7 +147,7 @@ export function demoSupplierDirectory(ledger: DemoSupplierLedger, filters: Direc
 
 export function demoSupplyOverview(ledger: DemoSupplierLedger, products: ReceptionistProduct[], receipts: POSReceipt[], filters: OverviewFilters): SupplyOverviewResult {
   const transactions: SupplyTransaction[] = ledger.suppliers.flatMap((supplier) => {
-    const received = demoSupplierReceived(ledger, supplier.profile.id, products, receipts);
+    const received = demoSupplierReceived(ledger, supplier.profile.id, products, receipts).filter(row => row.id.startsWith("received-"));
     const groups = [0, 1, 2, 3].map((group) => received.filter((_, index) => index % 4 === group)).filter((group) => group.length);
     return groups.map((rows, index) => {
       const items: SupplyLine[] = rows.map((row) => ({ id: row.id, delivery_id: `delivery-${supplier.profile.id}-${index}`, product_id: row.id, product_name_snapshot: row.product_name, category_snapshot: row.category, quantity: row.quantity, unit: row.unit === "grams" ? "grams" : "units", unit_cost: row.unit_cost, line_total: row.line_total }));
@@ -146,7 +157,17 @@ export function demoSupplyOverview(ledger: DemoSupplierLedger, products: Recepti
         dateTime: new Intl.DateTimeFormat("en-ZA", { timeZone: "Africa/Johannesburg", dateStyle: "medium", timeStyle: "short" }).format(new Date(createdAt)), reference: `DEMO-SUP-${index + 1}-${supplier.profile.id}`,
         notes: null, categories: [...new Set(rows.map((row) => row.category))], items, totalCost, itemSubtotal: totalCost, needsReconciliation: false };
     });
-  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  });
+  for (const delivery of ledger.deliveries) {
+    const supplier = ledger.suppliers.find(item => item.profile.id === delivery.supplierId);
+    if (!supplier) continue;
+    const row = delivery.row;
+    const item: SupplyLine = { id: row.id, delivery_id: row.delivery_reference, product_id: row.id, product_name_snapshot: row.product_name, category_snapshot: row.category, quantity: row.quantity, unit: row.unit === "grams" ? "grams" : "units", unit_cost: row.unit_cost, line_total: row.line_total };
+    transactions.push({ id: row.delivery_reference, supplierId: delivery.supplierId, supplierName: supplier.profile.name, recordedById: "recorder-0", recordedBy: row.received_by, createdAt: row.received_at, receivedAt: row.received_at,
+      dateTime: new Intl.DateTimeFormat("en-ZA", { timeZone: "Africa/Johannesburg", dateStyle: "medium", timeStyle: "short" }).format(new Date(row.received_at)), reference: row.delivery_reference,
+      notes: null, categories: [row.category], items: [item], totalCost: row.line_total, itemSubtotal: row.line_total, needsReconciliation: false });
+  }
+  transactions.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const bounds = currentCalendarKpiBounds();
   const filtered = transactions.filter((row) => {
     const date = new Date(row.createdAt);
@@ -159,12 +180,11 @@ export function demoSupplyOverview(ledger: DemoSupplierLedger, products: Recepti
 }
 
 export function demoSupplierTab(ledger: DemoSupplierLedger, supplierId: string, tab: SupplierTab, filters: TabFilters, products: ReceptionistProduct[], receipts: POSReceipt[]): PageResult<SupplierTabRow> {
-  const own = supplierProducts(ledger, supplierId, products);
   const soldRows = allSoldRows(ledger, products, receipts);
-  const rows: SupplierTabRow[] = tab === "sold" ? soldRows.filter((row) => own.some((product) => product.name === row.product_name && product.categoryName === row.category))
+  const rows: SupplierTabRow[] = tab === "sold" ? soldRows.filter((row) => row.supplier_id === supplierId)
     : tab === "received" ? demoSupplierReceived(ledger, supplierId, products, receipts)
     : tab === "remaining" ? demoSupplierRemaining(ledger, supplierId, products, receipts)
-    : ledger.payments.filter((payment) => payment.allocationIds.some((id) => soldRows.some((row) => row.id === id && own.some((product) => product.name === row.product_name && product.categoryName === row.category))))
+    : ledger.payments.filter((payment) => payment.allocationIds.some((id) => soldRows.some((row) => row.id === id && row.supplier_id === supplierId)))
       .map((payment) => ({ ...payment, sales: soldRows.filter((row) => payment.allocationIds.includes(row.id)).map((row) => ({ allocation_id: row.id, sale_id: row.sale_id, sold_at: row.sold_at, product_name: row.product_name, image_url: row.image_url, category: row.category, package_size_grams: row.package_size_grams, quantity: row.quantity, unit: row.unit, supplier_unit_cost: row.supplier_unit_cost, selling_price: row.selling_price, net_liability: row.net_liability, allocated_payment: row.allocated_payment, payment_amount: payment.amount, payment_status: row.payment_status })) }));
   const query = filters.search.toLowerCase();
   const filtered = rows.filter((row) => {
@@ -187,8 +207,7 @@ export function demoSupplierOptions(ledger: DemoSupplierLedger, supplierId: stri
 }
 
 export function demoCustomerShare(ledger: DemoSupplierLedger, supplierId: string, products: ReceptionistProduct[], receipts: POSReceipt[], filters: CustomerShareFilters): CustomerShareResult {
-  const own = supplierProducts(ledger, supplierId, products);
-  const rows = allSoldRows(ledger, products, receipts).filter((row) => own.some((product) => product.name === row.product_name && product.categoryName === row.category))
+  const rows = allSoldRows(ledger, products, receipts).filter((row) => row.supplier_id === supplierId)
     .filter((row) => (!filters.search || `${row.customer_name} ${row.product_name}`.toLowerCase().includes(filters.search.toLowerCase())) && (!filters.category || row.category === filters.category) && (!filters.startDate || localDay(row.sold_at) >= filters.startDate) && (!filters.endDate || localDay(row.sold_at) <= filters.endDate))
     .map((row) => ({ customer_id: row.customer_phone || row.customer_name || "walk-in", product_id: row.id, customer_name: row.customer_name || "Walk-in customer", category: row.category, product_name: row.product_name }));
   return { rows: pageResult(rows, filters.page, 25).rows, total: rows.length, categories: demoSupplierOptions(ledger, supplierId, products).categories, unattributed_count: 0, excluded_partial_count: 0 };

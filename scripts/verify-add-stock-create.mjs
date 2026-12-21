@@ -1,0 +1,33 @@
+import { chromium } from '@playwright/test';
+const origin = process.env.DEMO_URL || 'http://127.0.0.1:3002';
+const browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const requests = []; const errors = [];
+page.on('request', request => { if (/\/api\/|supabase|paystack|\/dashboard\//i.test(request.url())) requests.push(request.url()); });
+page.on('pageerror', error => errors.push(error.message));
+try {
+  await page.goto(`${origin}/demo`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Add Stock' }).click();
+  await page.getByRole('button', { name: 'New Supplier' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Supplier Name' }).fill('Sunrise Demo Supply');
+  await dialog.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Flower');
+  await dialog.getByRole('combobox', { name: 'Subcategory', exact: true }).selectOption('Indoor');
+  await dialog.getByRole('button', { name: 'Register Supplier' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.getByRole('combobox', { name: 'Supply Arrangement' }).selectOption('consignment');
+  await page.getByRole('button', { name: 'Flower', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Cultivation Type' }).selectOption('Indoor');
+  await page.getByRole('combobox', { name: 'Strain Type' }).selectOption('Hybrid');
+  await page.getByRole('button', { name: 'New Product' }).click();
+  await page.getByRole('textbox', { name: 'Product Name' }).fill('Sunrise Sample');
+  await page.getByRole('textbox', { name: 'Price (ZAR)' }).fill('125');
+  await page.getByRole('textbox', { name: 'Supplier Unit Cost (ZAR)' }).fill('65');
+  await page.getByRole('textbox', { name: 'Quantity to Add' }).fill('40');
+  await page.locator('#manager-add-stock').getByRole('button', { name: 'Add Stock' }).click();
+  await page.getByText('Stock Updated Successfully').waitFor();
+  await page.getByRole('link', { name: 'Back to dashboard' }).click();
+  await page.getByRole('navigation', { name: 'Manager dashboard actions' }).getByRole('link', { name: 'Supplier Management' }).click();
+  await page.getByText('Sunrise Demo Supply').first().waitFor();
+  if (requests.length || errors.length) throw Error(JSON.stringify({ requests, errors }));
+  console.log('new supplier and consignment product passed');
+} finally { await browser.close(); }

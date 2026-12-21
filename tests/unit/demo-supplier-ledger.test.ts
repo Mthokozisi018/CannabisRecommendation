@@ -37,4 +37,20 @@ describe("fictional supplier ledger", () => {
     expect(after.remaining.grams + after.remaining.units).toBe(before.remaining.grams + before.remaining.units - 1);
     expect(after.outstanding).toBeCloseTo(before.outstanding + product.sellingPrice * 0.6, 2);
   });
+
+  it("uses the cost and consignment arrangement entered on a new stock receipt", () => {
+    const ledger = initialDemoSupplierLedger(baselineProducts, baselineReceipts);
+    const product = baselineProducts[0];
+    const supplier = ledger.suppliers.find((item) => item.profile.products.some((entry) => entry.id === product.id))!;
+    ledger.supplierAssignments[product.id] = supplier.profile.id;
+    ledger.supplierUnitCosts[product.id] = 37;
+    ledger.supplyArrangements[product.id] = "consignment";
+    const receipt: POSReceipt = { id: "DEMO-NEW-2", checkout_id: "new-2", created_at: new Date().toISOString(), subtotal: product.sellingPrice * 2, total: product.sellingPrice * 2, payment_method: "cash", cash_amount: product.sellingPrice * 2, card_amount: 0, refunded_amount: 0, version: 1, payment_provider: null, customer: null, items: [{ id: "new-item-2", product_name_snapshot: product.name, category_snapshot: product.categoryName, strain_snapshot: product.subcategory, cultivation_snapshot: product.cultivationType, image_snapshot: null, quantity: 2, unit_price: product.sellingPrice, line_total: product.sellingPrice * 2 }], events: [] };
+    const row = allSoldRows(ledger, baselineProducts, [receipt, ...baselineReceipts]).find(item => item.sale_id === receipt.id)!;
+    expect(row.supplier_id).toBe(supplier.profile.id);
+    expect(row.supply_type).toBe("consignment");
+    expect(row.supplier_unit_cost).toBe(37);
+    expect(row.net_liability).toBe(74);
+    expect(row.payment_status).toBe("Unpaid");
+  });
 });

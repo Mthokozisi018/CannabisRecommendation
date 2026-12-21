@@ -26,9 +26,18 @@ const icons = { Flower: Leaf, "Pre-Rolls": Syringe, Edibles: ShoppingBag, Access
 const money = (value: string) => /^\d+(\.\d{1,2})?$/.test(value.trim());
 const nonNegativeDecimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
 
-export function AddStockForm({ products, suppliers, backHref, storeName, managerName, batchInventory = false, createAction = createProductAction, addStockAction = addInventoryStockAction }: {
+export type DemoStockReceipt = { requestId: string; supplierId: string; productId: string | null; productName: string; category: ProductCategory; subcategory: string; cultivationType: string | null; packageSizeGrams: number | null; quantity: number; sellingPrice: number; unitCost: number; acquisitionType: "purchase" | "consignment"; barcode: string; thcPerUnitMg: number | null; thcPerPacketMg: number | null; image: File | null; removeImage: boolean };
+export type AddStockDemo = {
+  onBack: () => void;
+  onAccount: () => void;
+  receive: (receipt: DemoStockReceipt) => { ok: boolean; message: string; product?: ManagerInventoryProduct };
+  saveBarcode: (productId: string, barcode: string) => { ok: boolean; message: string; barcode: string };
+  registerSupplier: (form: FormData) => AddStockSupplierState;
+};
+
+export function AddStockForm({ products, suppliers, backHref, storeName, managerName, batchInventory = false, createAction = createProductAction, addStockAction = addInventoryStockAction, demo }: {
   products: ManagerInventoryProduct[]; suppliers: AddStockSupplier[]; backHref: Route; storeName: string; managerName: string;
-  batchInventory?: boolean; createAction?: ManagerFormAction; addStockAction?: ManagerFormAction;
+  batchInventory?: boolean; createAction?: ManagerFormAction; addStockAction?: ManagerFormAction; demo?: AddStockDemo;
 }) {
   const router = useRouter();
   const [createState, createFormAction, createPending] = useActionState(createAction, initialState);
@@ -126,7 +135,7 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
       else if (result.updatedStock !== undefined) setLocalProducts((current) => current.map((product) => product.id === productId ? { ...product, inventory_stock: { current_quantity: result.updatedStock!, low_stock_threshold: product.inventory_stock?.low_stock_threshold ?? 5, updated_at: new Date().toISOString() } } : product));
       reset();
       showToast("success", result.createdProduct ? "Product Added Successfully" : "Stock Updated Successfully", result.createdProduct ? "Your new product has been successfully added to your inventory." : "Your inventory quantity has been updated successfully.");
-      router.refresh();
+      if (!demo) router.refresh();
     }, 0);
     return () => window.clearTimeout(timer);
     // Reset helpers only set state; the result identity prevents handling a receipt twice.
@@ -156,22 +165,31 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
       thcPerPacketMg: category === "Edibles" && showCreate ? Number(thcPerPacketMg) : null
     }] }));
     startBatch(async () => {
-      const result = await receiveStockBatchAction(form);
+      const receipt: DemoStockReceipt = { requestId, supplierId: selectedSupplier.id, productId: showCreate ? null : productId,
+        productName: showCreate ? productName.trim() : selectedProduct?.product_name ?? "", category: (selectedProduct?.category ?? category) as ProductCategory,
+        subcategory: selectedSubtype, cultivationType: classification ? cultivationType : selectedProduct?.cultivation_type ?? null,
+        packageSizeGrams: category === "Flower" ? showCreate ? packageSizeGrams ? Number(packageSizeGrams) : null : selectedProduct?.package_size_grams ?? null : null,
+        quantity: Number(quantity), sellingPrice: Number(showCreate ? price : selectedProduct?.price ?? 0), unitCost: Number(supplierUnitCost), acquisitionType,
+        barcode: normalizedBarcode, thcPerUnitMg: category === "Edibles" && showCreate ? Number(thcPerUnitMg) : null,
+        thcPerPacketMg: category === "Edibles" && showCreate ? Number(thcPerPacketMg) : null, image: image ?? null, removeImage };
+      const result = demo ? demo.receive(receipt) : await receiveStockBatchAction(form);
       if (!result.ok) { showToast("error", "Stock Could Not Be Updated", result.message); return; }
+      if (demo && "product" in result && result.product) setLocalProducts(current => [result.product!, ...current.filter(product => product.id !== result.product!.id)]);
+      else if (demo && selectedProduct) setLocalProducts(current => current.map(product => product.id === selectedProduct.id ? { ...product, inventory_stock: { current_quantity: (product.inventory_stock?.current_quantity ?? 0) + Number(quantity), low_stock_threshold: product.inventory_stock?.low_stock_threshold ?? 5, updated_at: new Date().toISOString() } } : product));
       setRequestId(crypto.randomUUID());
       reset();
       showToast("success", "Stock Updated Successfully", result.message);
-      router.refresh();
+      if (!demo) router.refresh();
     });
   }
   function saveBarcode() {
     if (!selectedProduct || !normalizedBarcode || barcodeProblem || pending) return;
     startBatch(async () => {
-      const result = await saveProductBarcodeAction(selectedProduct.id, barcode);
+      const result = demo ? demo.saveBarcode(selectedProduct.id, barcode) : await saveProductBarcodeAction(selectedProduct.id, barcode);
       if (!result.ok) { showToast("error", "Barcode Could Not Be Saved", result.message); return; }
       setLocalProducts(current => current.map(product => product.id === selectedProduct.id ? { ...product, barcode: result.barcode, barcode_active: true, barcode_source: "manufacturer" } : product));
       showToast("success", "Barcode Saved", result.message);
-      router.refresh();
+      if (!demo) router.refresh();
     });
   }
   const actions = <div className={styles.actions}>
@@ -184,10 +202,10 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
   return <div className={styles.page}>
     <InventoryActionToast notice={notice} onDismiss={dismissToast} />
     <header className={styles.header}>
-      <Link href={backHref} className={styles.back} title="Back to dashboard" aria-label="Back to dashboard"><ArrowLeft /></Link>
-      <Link href={backHref} className={styles.brand}><Leaf size={40} /><span><strong>Green<span>Choice</span></strong><small>Dispensary System</small></span></Link>
+      <Link href={backHref} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className={styles.back} title="Back to dashboard" aria-label="Back to dashboard"><ArrowLeft /></Link>
+      <Link href={backHref} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className={styles.brand}><Leaf size={40} /><span><strong>Green<span>Choice</span></strong><small>Dispensary System</small></span></Link>
       <div className={styles.store}><Store /><span><small>Active Store</small><strong>{storeName}</strong></span></div>
-      <Link href="/dashboard/account" className={styles.account} title="My account"><UserRound /><span><strong>{managerName}</strong><small>Manager</small></span></Link>
+      <Link href={demo ? "/demo" : "/dashboard/account"} onClick={demo ? event => { event.preventDefault(); demo.onAccount(); } : undefined} className={styles.account} title="My account"><UserRound /><span><strong>{managerName}</strong><small>Manager</small></span></Link>
     </header>
     <div className={styles.layout}>
       <div className={styles.heading}><h1>Add Stock</h1><p>Add stock to an existing product or create a new product, all in one place.</p></div>
@@ -263,17 +281,17 @@ export function AddStockForm({ products, suppliers, backHref, storeName, manager
         </div>
       </fieldset>
     </div>
-    {supplierDialog && <SupplierRegistration category={supplierCategory} subcategory={supplierSubtype} onClose={() => setSupplierDialog(false)} onSaved={(supplier) => { setLocalSuppliers((current) => [...current.filter((item) => item.id !== supplier.id), supplier]); setSupplierId(supplier.id); setSupplierDialog(false); }} />}
+    {supplierDialog && <SupplierRegistration category={supplierCategory} subcategory={supplierSubtype} registerAction={demo?.registerSupplier} onClose={() => setSupplierDialog(false)} onSaved={(supplier) => { setLocalSuppliers((current) => [...current.filter((item) => item.id !== supplier.id), supplier]); setSupplierId(supplier.id); setSupplierDialog(false); }} />}
   </div>;
 }
 
-export function SupplierRegistration({ category: initialCategory, subcategory: initialSubcategory, onClose, onSaved }: { category: string; subcategory: string; onClose: () => void; onSaved: (supplier: AddStockSupplier) => void }) {
+export function SupplierRegistration({ category: initialCategory, subcategory: initialSubcategory, onClose, onSaved, registerAction }: { category: string; subcategory: string; onClose: () => void; onSaved: (supplier: AddStockSupplier) => void; registerAction?: (form: FormData) => AddStockSupplierState }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [category, setCategory] = useState<ProductCategory | "">(isProductCategory(initialCategory) ? initialCategory : "");
   const [subcategory, setSubcategory] = useState(initialSubcategory);
   const selectableCategories = useMemo(() => category && !SUPPLIER_CATEGORIES.includes(category as never) ? [...SUPPLIER_CATEGORIES, category] : [...SUPPLIER_CATEGORIES], [category]);
   const [state, action, pending] = useActionState<AddStockSupplierState, FormData>(async (previous, form) => {
-    const result = await registerAddStockSupplier(previous, form);
+    const result = registerAction ? registerAction(form) : await registerAddStockSupplier(previous, form);
     if (result.ok && result.supplier) onSaved(result.supplier);
     return result;
   }, { ok: false, message: "" });
