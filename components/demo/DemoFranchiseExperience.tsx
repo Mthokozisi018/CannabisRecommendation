@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { DemoDashboardControls } from "@/components/demo/DemoDashboardControls";
 import { ChartColumn, Crown, Store, Truck, Users } from "lucide-react";
 import { DashboardBackdrop } from "@/components/DashboardBackdrop";
 import { DashboardActionCard, type CardTone } from "@/components/manager/ManagerDashboardActions";
@@ -39,7 +40,6 @@ export function DemoFranchiseExperience({ stores, setStores, staff, setStaff, lo
   const [storeId, setStoreId] = useState<string | null>(null);
   const [supplyMode, setSupplyMode] = useState<SupplyMode>("overview");
   const [requestId, setRequestId] = useState<string | undefined>();
-  const [menuOpen, setMenuOpen] = useState(false);
   const now = new Date(); const nowIso = now.toISOString();
   const period = overviewPeriod("month", {}, now);
   const daily = useMemo(() => demoFranchiseDaily(sales), [sales]);
@@ -119,7 +119,6 @@ export function DemoFranchiseExperience({ stores, setStores, staff, setStaff, lo
     setSupply(current => ({ ...current, stores: current.stores.map(item => item.id === storeId ? { ...item, store_image_url: url } : item) }));
     return { ok: true, message: "Demo store image updated for this session." };
   }
-  const controls = <details open={menuOpen} onToggle={event => setMenuOpen(event.currentTarget.open)} className="fixed bottom-4 right-4 z-[90] rounded-xl border border-lime-300/40 bg-black/85 text-white shadow-xl"><summary className="cursor-pointer list-none px-4 py-2 text-xs font-bold text-lime-300">Live Demo</summary><div className="absolute bottom-full right-0 mb-2 flex w-52 flex-col gap-2 rounded-xl border border-white/20 bg-[#07140d] p-3"><label htmlFor="demo-franchise-role" className="text-xs font-semibold">Switch Role</label><select id="demo-franchise-role" value="Franchise Admin" onChange={event => onSwitchRole(event.target.value as Props["onSwitchRole"] extends (value: infer V) => void ? V : never)} className="rounded border border-white/25 bg-[#0b1b13] p-2 text-sm"><option>Manager</option><option>Receptionist</option><option>Franchise Admin</option></select><button onClick={onReset} className="rounded border border-white/25 p-2 text-left text-sm">Reset Demo</button><a href="https://greenchoice-website.vercel.app/contact" className="rounded border border-white/25 p-2 text-sm">Send Enquiry</a></div></details>;
   const goBack = () => { if (page === "store" || page === "add-store") setPage("stores"); else if (page === "store-sales") setPage("sales"); else setPage("home"); };
   const activeManagers = staff.filter(person => person.role === "manager" && person.account_status === "active");
   const today = datePartsInTimeZone(now);
@@ -132,7 +131,7 @@ export function DemoFranchiseExperience({ stores, setStores, staff, setStaff, lo
   ];
   return <main className={styles.shell}>
     <DashboardBackdrop variant="manager" image="/images/franchise/dashboard-wallpaper.webp" />
-    <header className={styles.header}><button type="button" onClick={() => setPage("home")} className={styles.brand}><span>Green</span>Choice</button><div className={styles.nav}><span className={styles.headerIdentity}><span>Showcase Administrator</span><span className={styles.headerRole}>Franchise Administrator</span></span><button className={styles.button} onClick={() => setMenuOpen(true)}>Sign out</button></div></header>
+    <header className={styles.header}><button type="button" onClick={() => setPage("home")} className={styles.brand}><span>Green</span>Choice</button><div className={styles.nav}><span className={styles.headerIdentity}><span>Showcase Administrator</span><span className={styles.headerRole}>Franchise Administrator</span></span><DemoDashboardControls dashboard="Franchise Admin" onSwitch={onSwitchRole} onReset={onReset} /></div></header>
     <aside className={styles.demoNotice} aria-label="Demonstration data notice">Demonstration account: stores, customers, products, sales, and supply are fictional. Sales figures do not represent real revenue or payments.</aside>
     {page !== "home" && page !== "supply" ? <FranchiseDashboardBack demo={{ page, onBack: goBack }} /> : null}
     {page === "home" ? <div className={styles.home}>
@@ -145,6 +144,5 @@ export function DemoFranchiseExperience({ stores, setStores, staff, setStaff, lo
     {page === "store" && selectedStore ? <StoreManagement key={selectedStore.id} store={selectedStore} staff={storePeople} logins={logins.filter(row => row.store_id === selectedStore.id)} managerHistory={demoFranchiseLoginPage(logins, selectedStore.id)} demo={{ loadHistory: filters => demoFranchiseLoginPage(logins, selectedStore.id, filters), saveStore, createStaff, updateStaff, imageStore }} /> : null}
     {page === "add-store" ? <><div className={styles.titleRow}><h1 className={styles.heading}>Add Store</h1></div><StoreForm creationScope="demo-franchise-store" demo={{ save: saveStore, onManage: id => { setStoreId(id); setPage("store"); } }} /></> : null}
     {page === "supply" ? <SupplyDemoProvider value={{ navigate: navigateSupply, run: runSupply }}><MasterSupplyPage key={`${supplyMode}:${storeId ?? ""}:${requestId ?? ""}`} mode={supplyMode} snapshot={supplyMode === "store" ? { ...supply, storeId: storeId ?? undefined } : supply} requestId={requestId} storeId={storeId ?? undefined} /></SupplyDemoProvider> : null}
-    {controls}
   </main>;
 }
