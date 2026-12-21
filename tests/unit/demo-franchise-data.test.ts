@@ -18,7 +18,7 @@ describe("franchise demo data", () => {
     expect(supply.requests).toHaveLength(15);
     expect(supply.distributions.length).toBeGreaterThanOrEqual(50);
     expect(new Set(sales.map(item => item.receipt.created_at.slice(0, 7))).size).toBeGreaterThanOrEqual(12);
-    expect(demoFranchiseDaily(sales).daily.reduce((sum, row) => sum + row.revenue, 0)).toBe(
+    expect(demoFranchiseDaily(sales).daily.reduce((sum, row) => sum + Number(row.revenue), 0)).toBe(
       sales.reduce((sum, item) => sum + item.receipt.total - item.receipt.refunded_amount, 0),
     );
     for (const sale of sales) expect(sale.receipt.items.reduce((sum, item) => sum + item.line_total, 0)).toBe(sale.receipt.total);
