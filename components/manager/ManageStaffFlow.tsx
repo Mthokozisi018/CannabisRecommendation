@@ -27,12 +27,12 @@ function StaffShell({ children, mode, demo = false }: { children: React.ReactNod
 function TopActions({ invite = false, demo }: { invite?: boolean; demo?: StaffDemoActions }) {
   return (
     <div className="flex items-start justify-between gap-4">
-      <Link href={invite ? "/dashboard/manager/staff" : "/dashboard/manager"} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className="inline-flex h-12 items-center gap-2 rounded-full border border-[#73c642] bg-[#050806] px-5 text-sm font-bold text-white shadow-[0_0_24px_rgba(123,220,52,0.16)] transition hover:border-lime-300 hover:text-lime-200">
+      <Link href={demo ? "/demo" : invite ? "/dashboard/manager/staff" : "/dashboard/manager"} prefetch={demo ? false : undefined} onClick={demo ? event => { event.preventDefault(); demo.onBack(); } : undefined} className="inline-flex h-12 items-center gap-2 rounded-full border border-[#73c642] bg-[#050806] px-5 text-sm font-bold text-white shadow-[0_0_24px_rgba(123,220,52,0.16)] transition hover:border-lime-300 hover:text-lime-200">
         <ArrowLeft size={18} />
         {invite ? "Back to Manage Staff" : "Back"}
       </Link>
       <div className="inline-flex h-12 items-center rounded-full border border-[#73c642] bg-[#050806] px-3 shadow-[0_0_28px_rgba(123,220,52,0.16)]">
-        <Link href={demo ? "/demo" : "/account/team"} onClick={demo ? event => { event.preventDefault(); demo.onProfile(); } : undefined} className="inline-flex h-9 items-center gap-3 rounded-full px-3 text-sm font-bold text-white transition hover:bg-white/8">
+        <Link href={demo ? "/demo" : "/account/team"} prefetch={demo ? false : undefined} onClick={demo ? event => { event.preventDefault(); demo.onProfile(); } : undefined} className="inline-flex h-9 items-center gap-3 rounded-full px-3 text-sm font-bold text-white transition hover:bg-white/8">
           <User size={18} className="text-lime-300" />
           Manager profile
         </Link>
@@ -200,7 +200,7 @@ export function ManageStaffAccountsScreen({ accounts, slotUsage, demo }: { accou
               <p className="mt-0.5 text-sm text-white/95">You can grant or restrict access, or deactivate accounts when needed.</p>
             </div>
           </div>
-          <Link aria-disabled={isFull} href={isFull ? "/dashboard/manager/staff" : "/dashboard/manager/staff/new"} onClick={demo ? event => { event.preventDefault(); if (!isFull) demo.onCreate(); } : undefined} className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-xs font-extrabold text-white shadow-[0_12px_28px_rgba(110,220,25,0.2)] transition ${isFull ? "cursor-not-allowed bg-white/12 text-white/45" : "bg-[linear-gradient(135deg,#94e31f,#62c610)] hover:brightness-110"}`}>
+          <Link aria-disabled={isFull} href={demo ? "/demo" : isFull ? "/dashboard/manager/staff" : "/dashboard/manager/staff/new"} prefetch={demo ? false : undefined} onClick={demo ? event => { event.preventDefault(); if (!isFull) demo.onCreate(); } : undefined} className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-xs font-extrabold text-white shadow-[0_12px_28px_rgba(110,220,25,0.2)] transition ${isFull ? "cursor-not-allowed bg-white/12 text-white/45" : "bg-[linear-gradient(135deg,#94e31f,#62c610)] hover:brightness-110"}`}>
             <UserPlus size={17} />
             {isFull ? `Receptionist slots ${slotUsage.used} / ${slotUsage.limit}` : `Create Receptionist Account ${slotUsage.used} / ${slotUsage.limit}`}
           </Link>

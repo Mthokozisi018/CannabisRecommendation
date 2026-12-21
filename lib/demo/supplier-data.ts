@@ -102,7 +102,7 @@ export function demoSupplierReceived(ledger: DemoSupplierLedger, supplierId: str
     const date = new Date(`${ledger.anchorDate}T14:00:00Z`); date.setUTCDate(date.getUTCDate() - 1 - index * 4);
     return { id: `received-${supplierId}-${product.id}`, product_name: product.name, image_url: product.imageUrl, category: product.categoryName, package_size_grams: product.packageSizeGrams ?? null,
       unit: unit(product), quantity, supply_type: ledger.suppliers.find((item) => item.profile.id === supplierId)?.supplyType === "Consignment" ? "consignment" : "purchase",
-      unit_cost: unitCost, line_total: round(quantity * unitCost), received_at: date.toISOString(), received_by: ["Demo Manager", "Lerato", "Naledi"][index % 3], delivery_reference: `DEMO-DEL-${supplierId}-${index % 4 + 1}` };
+      unit_cost: unitCost, line_total: round(quantity * unitCost), received_at: date.toISOString(), received_by: ["Demo Manager", ...initialDemoStaff.map(item => item.full_name!)][index % 4], delivery_reference: `DEMO-DEL-${supplierId}-${index % 4 + 1}` };
   });
   return [...ledger.deliveries.filter(entry => entry.supplierId === supplierId).map(entry => entry.row), ...baseline];
 }
@@ -154,7 +154,7 @@ export function demoSupplyOverview(ledger: DemoSupplierLedger, products: Recepti
       const items: SupplyLine[] = rows.map((row) => ({ id: row.id, delivery_id: `delivery-${supplier.profile.id}-${index}`, product_id: row.id, product_name_snapshot: row.product_name, category_snapshot: row.category, quantity: row.quantity, unit: row.unit === "grams" ? "grams" : "units", unit_cost: row.unit_cost, line_total: row.line_total }));
       const totalCost = round(rows.reduce((sum, row) => sum + row.line_total, 0));
       const createdAt = rows[0].received_at;
-      return { id: `delivery-${supplier.profile.id}-${index}`, supplierId: supplier.profile.id, supplierName: supplier.profile.name, recordedById: `recorder-${index % 3}`, recordedBy: ["Demo Manager", "Lerato", "Naledi"][index % 3], createdAt, receivedAt: createdAt,
+      return { id: `delivery-${supplier.profile.id}-${index}`, supplierId: supplier.profile.id, supplierName: supplier.profile.name, recordedById: `recorder-${index % 4}`, recordedBy: ["Demo Manager", ...initialDemoStaff.map(item => item.full_name!)][index % 4], createdAt, receivedAt: createdAt,
         dateTime: new Intl.DateTimeFormat("en-ZA", { timeZone: "Africa/Johannesburg", dateStyle: "medium", timeStyle: "short" }).format(new Date(createdAt)), reference: `DEMO-SUP-${index + 1}-${supplier.profile.id}`,
         notes: null, categories: [...new Set(rows.map((row) => row.category))], items, totalCost, itemSubtotal: totalCost, needsReconciliation: false };
     });
@@ -177,7 +177,7 @@ export function demoSupplyOverview(ledger: DemoSupplierLedger, products: Recepti
   });
   const totalPages = Math.max(1, Math.ceil(filtered.length / 10)); const page = Math.min(filters.page, totalPages);
   return { filters: { ...filters, page }, transactions: filtered.slice((page - 1) * 10, page * 10), total: filtered.length, totalPages,
-    suppliers: ledger.suppliers.map((row) => ({ id: row.profile.id, name: row.profile.name })), recorders: ["Demo Manager", "Lerato", "Naledi"].map((name, index) => ({ id: `recorder-${index}`, name })) };
+    suppliers: ledger.suppliers.map((row) => ({ id: row.profile.id, name: row.profile.name })), recorders: ["Demo Manager", ...initialDemoStaff.map(item => item.full_name!)].map((name, index) => ({ id: `recorder-${index}`, name })) };
 }
 
 export function demoSupplierTab(ledger: DemoSupplierLedger, supplierId: string, tab: SupplierTab, filters: TabFilters, products: ReceptionistProduct[], receipts: POSReceipt[]): PageResult<SupplierTabRow> {
