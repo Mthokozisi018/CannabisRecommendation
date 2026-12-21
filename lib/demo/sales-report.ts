@@ -3,13 +3,14 @@ import type { ManagerSalesReport, ManagerSalesTransaction, SalesReportFilters } 
 import type { CustomerPurchaseOverview, CustomerPurchaseOverviewInput } from "@/lib/manager/customer-purchase-overview";
 import { currentCalendarKpiBounds, currentJohannesburgMonth, datePartsInTimeZone, getMonthWeeks, pad } from "@/lib/manager/report-calendar";
 import { netSaleCents } from "@/lib/sales-money";
+import { baselineDemoReceptionist, initialDemoStaff } from "@/lib/demo/staff-data";
 
 const PAGE_SIZE = 10;
 const CUSTOMER_PAGE_SIZE = 20;
 export const demoSalesFilters = (): SalesReportFilters => ({ month: currentJohannesburgMonth(), week: "all", search: "", receptionist: "all", category: "all", page: 1 });
 const moneyNet = (sale: ManagerSalesTransaction) => netSaleCents({ total: sale.recordedTotal, refunded_amount: sale.refundedAmount });
 
-function transaction(receipt: POSReceipt, index: number): ManagerSalesTransaction {
+function transaction(receipt: POSReceipt, staffNames: Record<string, string>): ManagerSalesTransaction {
   const parts = datePartsInTimeZone(new Date(receipt.created_at));
   const localDate = `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
   const name = receipt.customer?.full_name?.trim() || "Walk-in customer";
@@ -27,7 +28,7 @@ function transaction(receipt: POSReceipt, index: number): ManagerSalesTransactio
     time: `${pad(parts.hour)}:${pad(parts.minute)}`, customerId: receipt.customer?.phone_display || null,
     customerFirstName: pieces[0], customerSurname: pieces.slice(1).join(" "), customerName: name,
     customerPhone: receipt.customer?.phone_display || "No cellphone on record",
-    receptionistId: null, receptionistName: receipt.id.startsWith("DEMO-HIST-") ? ["Lerato", "Naledi", "Thabo", "Amina"][index % 4] : "Demo Receptionist",
+    receptionistId: null, receptionistName: baselineDemoReceptionist(receipt.id) ?? staffNames[receipt.id] ?? initialDemoStaff[0].full_name!,
     paymentMethod: receipt.payment_method, itemCount: items.reduce((sum, item) => sum + item.quantity, 0),
     recordedTotal: receipt.total, refundedAmount: receipt.refunded_amount,
     hasRelevantHistory: receipt.refunded_amount > 0 || receipt.events.some((event) => event.kind === "payment_correction" || event.kind === "refund"),
@@ -35,12 +36,12 @@ function transaction(receipt: POSReceipt, index: number): ManagerSalesTransactio
   };
 }
 
-export function demoTransactions(receipts: POSReceipt[]): ManagerSalesTransaction[] {
-  return receipts.map(transaction).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.saleId.localeCompare(a.saleId));
+export function demoTransactions(receipts: POSReceipt[], staffNames: Record<string, string> = {}): ManagerSalesTransaction[] {
+  return receipts.map(receipt => transaction(receipt, staffNames)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.saleId.localeCompare(a.saleId));
 }
 
-export function buildDemoSalesReport(receipts: POSReceipt[], input: SalesReportFilters, includeAll = false, now = new Date()): ManagerSalesReport {
-  const all = demoTransactions(receipts);
+export function buildDemoSalesReport(receipts: POSReceipt[], input: SalesReportFilters, includeAll = false, now = new Date(), staffNames: Record<string, string> = {}): ManagerSalesReport {
+  const all = demoTransactions(receipts, staffNames);
   const bounds = currentCalendarKpiBounds(now);
   const sumBounds = (start: Date, end: Date) => all.filter((sale) => new Date(sale.createdAt) >= start && new Date(sale.createdAt) < end).reduce((sum, sale) => sum + moneyNet(sale), 0) / 100;
   const month = all.filter((sale) => sale.localDate.startsWith(`${input.month}-`));
@@ -66,8 +67,8 @@ export function buildDemoSalesReport(receipts: POSReceipt[], input: SalesReportF
   };
 }
 
-export function buildDemoCustomerOverview(receipts: POSReceipt[], input: CustomerPurchaseOverviewInput): CustomerPurchaseOverview {
-  const report = buildDemoSalesReport(receipts, { ...input.filters, page: 1 }, true);
+export function buildDemoCustomerOverview(receipts: POSReceipt[], input: CustomerPurchaseOverviewInput, staffNames: Record<string, string> = {}): CustomerPurchaseOverview {
+  const report = buildDemoSalesReport(receipts, { ...input.filters, page: 1 }, true, new Date(), staffNames);
   const customers = new Map<string, CustomerPurchaseOverview["rows"][number]>();
   for (const sale of report.transactions) {
     if (!sale.customerId || moneyNet(sale) <= 0) continue;

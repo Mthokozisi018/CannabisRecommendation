@@ -5,11 +5,12 @@ import type { CustomerShareFilters, CustomerShareResult, DirectoryFilters, PageR
 import type { OverviewFilters, SupplyOverviewResult } from "@/lib/manager/supply-overview";
 import type { SupplyLine, SupplyTransaction } from "@/lib/manager/supply-report-model";
 import { currentCalendarKpiBounds, datePartsInTimeZone, pad } from "@/lib/manager/report-calendar";
+import { baselineDemoReceptionist, initialDemoStaff } from "@/lib/demo/staff-data";
 
 export type DemoSupplier = { profile: SupplierSummary; supplyType: "Consignment" | "Direct Purchase" };
 export type DemoSupplierPayment = SupplierPaymentRow & { allocationIds: string[] };
 export type DemoSupplierSoldRow = SupplierSoldRow & { supplier_id: string };
-export type DemoSupplierLedger = { anchorDate: string; suppliers: DemoSupplier[]; allocations: Record<string, number>; payments: DemoSupplierPayment[]; initialQuantities: Record<string, number>; deliveries: Array<{ supplierId: string; row: SupplierReceivedRow }>; supplierAssignments: Record<string, string>; supplierUnitCosts: Record<string, number>; supplyArrangements: Record<string, "purchase" | "consignment"> };
+export type DemoSupplierLedger = { anchorDate: string; suppliers: DemoSupplier[]; allocations: Record<string, number>; payments: DemoSupplierPayment[]; initialQuantities: Record<string, number>; deliveries: Array<{ supplierId: string; row: SupplierReceivedRow }>; supplierAssignments: Record<string, string>; supplierUnitCosts: Record<string, number>; supplyArrangements: Record<string, "purchase" | "consignment">; receiptStaffNames: Record<string, string> };
 const fictional = [
   ["Emerald Gardens", "Consignment", "Nandi Maseko", "081 555 0201", "emerald@example.test"],
   ["Evergreen Supply", "Direct Purchase", "David Nkosi", "081 555 0202", "evergreen@example.test"],
@@ -47,7 +48,7 @@ export function initialDemoSupplierLedger(products: ReceptionistProduct[], recei
     } };
   });
   const initialQuantities = Object.fromEntries(products.map(product => [product.id, product.quantityAvailable]));
-  const sold = allSoldRows({ anchorDate, suppliers, allocations: {}, payments: [], initialQuantities, deliveries: [], supplierAssignments: {}, supplierUnitCosts: {}, supplyArrangements: {} }, products, receipts);
+  const sold = allSoldRows({ anchorDate, suppliers, allocations: {}, payments: [], initialQuantities, deliveries: [], supplierAssignments: {}, supplierUnitCosts: {}, supplyArrangements: {}, receiptStaffNames: {} }, products, receipts);
   const allocations: Record<string, number> = {};
   const payments: DemoSupplierPayment[] = [];
   sold.forEach((row, index) => {
@@ -58,7 +59,7 @@ export function initialDemoSupplierLedger(products: ReceptionistProduct[], recei
     allocations[row.id] = paid;
     payments.push({ id: `demo-payment-${index}`, payment_date: localDay(row.sold_at), created_at: row.sold_at, amount: paid, payment_method: index % 2 ? "EFT" : "Cash", payment_reference: `DEMO-PAY-${index + 1}`, notes: "Fictional supplier payment", remaining_balance: round(row.net_liability - paid), entry_kind: "payment", reverses_payment_id: null, recorded_by: "Demo Manager", payment_status: "Paid", allocationIds: [row.id] });
   });
-  return { anchorDate, suppliers, allocations, payments, initialQuantities, deliveries: [], supplierAssignments: {}, supplierUnitCosts: {}, supplyArrangements: {} };
+  return { anchorDate, suppliers, allocations, payments, initialQuantities, deliveries: [], supplierAssignments: {}, supplierUnitCosts: {}, supplyArrangements: {}, receiptStaffNames: {} };
 }
 
 export function allSoldRows(ledger: DemoSupplierLedger, products: ReceptionistProduct[], receipts: POSReceipt[]): DemoSupplierSoldRow[] {
@@ -80,7 +81,7 @@ export function allSoldRows(ledger: DemoSupplierLedger, products: ReceptionistPr
       selling_price: item.unit_price, supplier_amount: round(supplierCost * item.quantity), net_liability: liability,
       allocated_payment: paid, payment_status: supplyType === "purchase" ? "Not Applicable" : liability <= 0 || paid >= liability ? "Paid" : paid > 0 ? "Partially Paid" : "Unpaid",
       customer_name: receipt.customer?.full_name || buyerNames[receiptIndex % buyerNames.length], customer_phone: receipt.customer?.phone_display || null,
-      receptionist: receipt.id.startsWith("DEMO-HIST-") ? ["Lerato", "Naledi", "Thabo", "Amina"][receiptIndex % 4] : "Demo Receptionist", refunded_amount: receipt.refunded_amount
+      receptionist: baselineDemoReceptionist(receipt.id) ?? ledger.receiptStaffNames[receipt.id] ?? initialDemoStaff[0].full_name!, refunded_amount: receipt.refunded_amount
     });
   }));
   return result.sort((a, b) => b.sold_at.localeCompare(a.sold_at));
