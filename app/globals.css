@@ -551,6 +551,14 @@ input[type="number"]::-webkit-inner-spin-button {
   }
 }
 
+@media (min-width: 1024px) {
+  .gc-manager-actions-grid.gc-demo-six-card-grid {
+    width: min(calc(100vw - 2.5rem), 1008px);
+    max-width: none;
+    margin-inline: 0;
+  }
+}
+
 @keyframes greenchoice-loader-spin {
   from {
     transform: rotate(0deg);

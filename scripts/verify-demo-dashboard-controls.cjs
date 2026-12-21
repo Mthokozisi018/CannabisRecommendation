@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const { chromium } = require("playwright");
 
 (async () => {
@@ -15,6 +16,11 @@ const { chromium } = require("playwright");
     const manager = page.getByRole("button", { name: "Switch Dashboard, currently Manager Dashboard" });
     await manager.waitFor();
     await page.waitForTimeout(500);
+    const managerCards = page.getByRole("navigation", { name: "Manager dashboard actions" }).locator("a");
+    if (await managerCards.count() !== 6 || await page.getByRole("link", { name: "Pending Orders" }).count()) throw new Error("Manager demo must show exactly six cards without Pending Orders");
+    const desktopCards = await managerCards.all();
+    const desktopPositions = await Promise.all(desktopCards.map(card => card.boundingBox()));
+    if (new Set(desktopPositions.map(box => Math.round(box.y))).size !== 1) throw new Error("Desktop cards are not in one row");
     const cta = page.getByRole("link", { name: "Get GreenChoice" });
     if (await cta.getAttribute("target") !== "_blank") throw new Error("Enquiry must open in a new tab");
     if (!(await cta.getAttribute("href")).endsWith("/contact")) throw new Error("Wrong enquiry URL");
@@ -30,6 +36,11 @@ const { chromium } = require("playwright");
     await page.getByRole("menuitem", { name: "Reset Demo" }).waitFor();
     await page.getByRole("menuitemradio", { name: "Manager Dashboard" }).click();
     await manager.waitFor();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.screenshot({ path: "premium-manager-ipad-landscape.png" });
+    const landscapePositions = await Promise.all((await managerCards.all()).map(card => card.boundingBox()));
+    if (new Set(landscapePositions.map(box => Math.round(box.y))).size !== 1) throw new Error("iPad landscape cards are not in one row");
+    if (landscapePositions.some(box => box.x < 0 || box.x + box.width > 1024)) throw new Error("iPad landscape cards extend beyond the viewport");
     for (const [name, width, height] of [["ipad", 820, 1180], ["mobile", 390, 844]]) {
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: `premium-manager-${name}.png` });

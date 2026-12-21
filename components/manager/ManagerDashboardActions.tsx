@@ -149,16 +149,18 @@ export function ManagerDashboardActions({
   titleOverrides,
   pendingOrderCount,
   pendingOrdersEnabled,
+  demoSixCardLayout = false,
   onAction
 }: {
   hrefOverrides?: Partial<Record<ManagerActionKey, string>>;
   titleOverrides?: Partial<Record<ManagerActionKey, string>>;
   pendingOrderCount?: number;
   pendingOrdersEnabled: boolean;
+  demoSixCardLayout?: boolean;
   onAction?: (key: ManagerActionKey) => void;
 }) {
   return (
-    <nav aria-label="Manager dashboard actions" className="gc-manager-actions-grid mx-auto mt-8 grid w-full max-w-[1500px] grid-cols-2 justify-items-center gap-5 sm:gap-6 md:grid-cols-3 xl:grid-cols-7 xl:gap-4">
+    <nav aria-label="Manager dashboard actions" className={`gc-manager-actions-grid mx-auto mt-8 grid w-full grid-cols-2 justify-items-center gap-5 sm:gap-6 md:grid-cols-3 ${demoSixCardLayout ? "gc-demo-six-card-grid max-w-[1008px] lg:grid-cols-6 lg:gap-4" : "max-w-[1500px] xl:grid-cols-7 xl:gap-4"}`}>
       {cards.filter(({ key }) => key !== "orders" || pendingOrdersEnabled).map(({ key, ...card }) => (
         <DashboardActionCard
           key={key}

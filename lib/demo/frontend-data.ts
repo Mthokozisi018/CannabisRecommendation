@@ -1,9 +1,10 @@
 import type { ReceptionistProduct } from "@/lib/receptionist/products";
 import type { POSReceipt } from "@/lib/pos-receipt";
 import { datePartsInTimeZone } from "@/lib/manager/report-calendar";
+import productionEdibles from "./production-edibles.json";
 
-// Only product names, category, price and stock counts were selected from the
-// source store. IDs, people, notes, payments and remote image URLs are excluded.
+// The general demo catalogue uses simulated stock. Edibles from the source
+// account are substituted below with their exact product details and local images.
 const sourceProducts: Array<[string, string, string, number, number, string?, number?]> = [
   ["Afghan Kush", "Flower", "Indica", 100, 49],
   ["Apollo", "Flower", "Hybrid", 35, 0],
@@ -78,7 +79,7 @@ const sourceProducts: Array<[string, string, string, number, number, string?, nu
 ];
 
 const categorySlug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-export const baselineProducts: ReceptionistProduct[] = sourceProducts.map(([name, categoryName, subcategory, sellingPrice, quantityAvailable, cultivationType, packageSizeGrams], index) => ({
+const baseProducts: ReceptionistProduct[] = sourceProducts.map(([name, categoryName, subcategory, sellingPrice, quantityAvailable, cultivationType, packageSizeGrams], index) => ({
   id: `demo-product-${index + 1}`,
   name,
   categoryName,
@@ -101,6 +102,25 @@ export const baselineProducts: ReceptionistProduct[] = sourceProducts.map(([name
   quantityAvailable,
   lowStockThreshold: index % 11 === 0 ? 10 : 5
 }));
+
+export const baselineProducts: ReceptionistProduct[] = [
+  ...baseProducts.filter(product => product.categoryName !== "Edibles"),
+  ...productionEdibles.map(product => ({
+    ...product,
+    categorySlug: "edibles",
+    cultivationType: null,
+    imagePath: null,
+    barcode: null,
+    barcodeActive: false,
+    strainType: null,
+    productStatus: "active",
+    isVisibleOnPos: true,
+    isActive: true,
+    isNew: false,
+    quantityAvailable: 24,
+    lowStockThreshold: 5,
+  }))
+];
 
 export const baselineSuppliers = [
   { id: "supplier-1", name: "Demo Supply Co.", category: "Flower", balance: 1250 },
